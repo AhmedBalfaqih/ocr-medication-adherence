@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
-import { accountStatusInput } from '@/lib/schemas/admin';
+import { accountStatusInput, eventHandledInput } from '@/lib/schemas/admin';
 
 const STATUS_MISSING = 'Please choose Active or Suspended.';
+const NOT_HANDLED = 'Please mark the event as handled.';
 
 function firstIssue(result) {
   expect(result.success).toBe(false);
@@ -53,6 +54,38 @@ test('a body that is not an object gets the same message', () => {
     expect(firstIssue(accountStatusInput.safeParse(body))).toEqual({
       path: '',
       message: STATUS_MISSING,
+    });
+  }
+});
+
+test('FR15 handleIssues() takes only handled true, and other fields are left out', () => {
+  const result = eventHandledInput.safeParse({
+    handled: true,
+    message: 'Changed.',
+    type: 'OTHER',
+    eventId: 4,
+  });
+  expect(result.success).toBe(true);
+  expect(result.data).toEqual({ handled: true });
+});
+
+test('an event can never be marked as not handled, or with anything but true', () => {
+  for (const body of [
+    {},
+    { handled: false },
+    { handled: 'true' },
+    { handled: 1 },
+    { handled: null },
+  ]) {
+    expect(firstIssue(eventHandledInput.safeParse(body))).toEqual({
+      path: 'handled',
+      message: NOT_HANDLED,
+    });
+  }
+  for (const body of [null, undefined, true, ['handled']]) {
+    expect(firstIssue(eventHandledInput.safeParse(body))).toEqual({
+      path: '',
+      message: NOT_HANDLED,
     });
   }
 });

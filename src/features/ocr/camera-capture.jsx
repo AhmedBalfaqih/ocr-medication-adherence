@@ -5,6 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon } from '@hugeicons/core-free-icons';
 import { Button } from '@/components/ui/button';
 import { ImageUpload } from '@/features/ocr/image-upload';
+import { copyLabelPhoto } from '@/features/ocr/label-photo-copy';
 import { prepareImage } from '@/features/ocr/prepare-image';
 import { useCamera } from '@/features/ocr/use-camera';
 
@@ -14,10 +15,13 @@ export function CameraCapture({ onCapture, onCancel, onTypeInstead }) {
   const [hasPicture, setHasPicture] = useState(false);
 
   function handleTakePhoto() {
-    // Only the canvas copy is kept; the camera turns off straight away
-    const image = prepareImage(videoRef.current);
+    const video = videoRef.current;
+    // The reader gets a gray copy; the color photo is kept for Confirm and save (§3.10.4)
+    const image = prepareImage(video);
+    const photo = copyLabelPhoto(video);
+    // Only the two copies are kept; the camera turns off straight away
     stopCamera();
-    onCapture(image);
+    onCapture(image, photo);
   }
 
   function handleCancel() {
@@ -53,7 +57,9 @@ export function CameraCapture({ onCapture, onCancel, onTypeInstead }) {
         onLoadedData={() => setHasPicture(true)}
         className="max-h-[60vh] w-full rounded-xl border border-border bg-muted"
       />
-      <p>Hold the label flat in good light, then take the photo.</p>
+      <p>
+        Hold the box flat in good light, with the English writing toward you, then take the photo.
+      </p>
       <div className="flex flex-col gap-3">
         {/* Off until the camera shows a picture, so the photo is never blank */}
         <Button size="lg" onClick={handleTakePhoto} disabled={!hasPicture}>

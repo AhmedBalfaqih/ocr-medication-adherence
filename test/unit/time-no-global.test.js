@@ -21,7 +21,6 @@ function makeSchedule(fields = {}) {
   return {
     time: '08:00',
     frequency: 'DAILY',
-    daysOfWeek: [],
     startDate: new Date('2026-01-01'),
     endDate: null,
     ...fields,
@@ -42,6 +41,7 @@ test('the global Temporal is gone while these tests run', () => {
 });
 
 test('without the global, daily doses, the local time and today follow Cairo', () => {
+  expect(time.TIME_ZONE).toBe(CAIRO);
   expect(between(makeSchedule(), '2026-01-10T00:00:00Z', '2026-01-13T00:00:00Z')).toEqual([
     '2026-01-10T06:00:00.000Z',
     '2026-01-11T06:00:00.000Z',
@@ -51,6 +51,16 @@ test('without the global, daily doses, the local time and today follow Cairo', (
   expect(time.localDateTime(winterNight, CAIRO)).toEqual({ date: '2026-01-16', time: '00:30' });
   expect(time.todayIn(CAIRO, winterNight)).toBe('2026-01-16');
   expect(time.todayIn('UTC', winterNight)).toBe('2026-01-15');
+});
+
+test('without the global, chosen days and stored times work the same', () => {
+  // Monday 2 and Wednesday 4 March 2026; 1 is Monday and 3 is Wednesday
+  const schedule = makeSchedule({ frequency: '1,3' });
+  expect(between(schedule, '2026-03-01T00:00:00Z', '2026-03-08T00:00:00Z')).toEqual([
+    '2026-03-02T06:00:00.000Z',
+    '2026-03-04T06:00:00.000Z',
+  ]);
+  expect(time.timeText(time.timeValue('21:30'))).toBe('21:30');
 });
 
 test('without the global, the spring gap dose is due when the clock jumps', () => {

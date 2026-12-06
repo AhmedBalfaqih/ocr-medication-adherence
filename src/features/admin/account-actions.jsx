@@ -34,7 +34,7 @@ export function AccountActions({ account, onChanged, onRemoved }) {
     setBusy(true);
     setError('');
     try {
-      const changed = await api(`/admin/users/${account.id}`, {
+      const changed = await api(`/admin/users/${account.userId}`, {
         method: 'PATCH',
         body: { status: isActive ? 'SUSPENDED' : 'ACTIVE' },
       });
@@ -55,7 +55,7 @@ export function AccountActions({ account, onChanged, onRemoved }) {
     setBusy(true);
     setError('');
     try {
-      await api(`/admin/users/${account.id}`, { method: 'DELETE' });
+      await api(`/admin/users/${account.userId}`, { method: 'DELETE' });
     } catch (removeError) {
       // The box closes so the message shows next to the account
       setBusy(false);
@@ -63,7 +63,7 @@ export function AccountActions({ account, onChanged, onRemoved }) {
       setError(removeError.message);
       return;
     }
-    onRemoved(account.id);
+    onRemoved(account.userId);
   }
 
   return (
@@ -87,7 +87,7 @@ export function AccountActions({ account, onChanged, onRemoved }) {
               <AlertDialogTitle>Remove this account?</AlertDialogTitle>
               <AlertDialogDescription>
                 This deletes the account of <span className="wrap-break-word">{account.name}</span>{' '}
-                and all its medicines and dose history for good.
+                and all its medicines, dose history and label photos for good.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

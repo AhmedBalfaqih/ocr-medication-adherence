@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon } from '@hugeicons/core-free-icons';
 import { buttonVariants } from '@/components/ui/button';
+import { copyLabelPhoto } from '@/features/ocr/label-photo-copy';
 import { prepareImage } from '@/features/ocr/prepare-image';
 
 const PHOTO_NOT_OPENED = 'We could not open this photo. Please choose another photo.';
@@ -12,14 +13,15 @@ const PHOTO_NOT_OPENED = 'We could not open this photo. Please choose another ph
 const FOCUS_RING =
   'has-[:focus-visible]:border-ring has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50';
 
-// The photo is opened in the browser only; it is never sent to the server (CIR3)
+// The photo is opened in the browser, so no third party ever sees it (CIR3)
 async function openPhoto(file) {
   const address = URL.createObjectURL(file);
   try {
-    const photo = new Image();
-    photo.src = address;
-    await photo.decode();
-    return prepareImage(photo);
+    const picture = new Image();
+    picture.src = address;
+    await picture.decode();
+    // The reader gets a gray copy; the color photo is kept for Confirm and save (§3.10.4)
+    return { image: prepareImage(picture), photo: copyLabelPhoto(picture) };
   } finally {
     URL.revokeObjectURL(address);
   }
@@ -36,14 +38,14 @@ export function ImageUpload({ onImage, primary = false }) {
     if (!file) return;
     setError('');
 
-    let image;
+    let opened;
     try {
-      image = await openPhoto(file);
+      opened = await openPhoto(file);
     } catch {
       setError(PHOTO_NOT_OPENED);
       return;
     }
-    onImage(image);
+    onImage(opened.image, opened.photo);
   }
 
   return (

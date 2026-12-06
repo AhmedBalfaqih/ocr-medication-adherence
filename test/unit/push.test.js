@@ -51,12 +51,12 @@ function savedDevice(userId) {
 }
 
 function deviceCount(device) {
-  return prisma.pushSubscription.count({ where: { id: device.id } });
+  return prisma.pushSubscription.count({ where: { subscriptionId: device.subscriptionId } });
 }
 
 test('a push the service accepts returns ok and carries the reminder as JSON', async () => {
   const { user } = await createPatient();
-  const device = await savedDevice(user.id);
+  const device = await savedDevice(user.userId);
   sendNotification.mockResolvedValue({ statusCode: 201 });
 
   expect(await sendPush(device, PAYLOAD)).toEqual({ ok: true });
@@ -71,8 +71,8 @@ test('a push the service accepts returns ok and carries the reminder as JSON', a
 
 test('a 410 from the push service deletes that device and keeps the others', async () => {
   const { user } = await createPatient();
-  const goneDevice = await savedDevice(user.id);
-  const otherDevice = await savedDevice(user.id);
+  const goneDevice = await savedDevice(user.userId);
+  const otherDevice = await savedDevice(user.userId);
   sendNotification.mockRejectedValue(pushServiceError(410));
 
   expect(await sendPush(goneDevice, PAYLOAD)).toEqual({ ok: false, gone: true });
@@ -82,7 +82,7 @@ test('a 410 from the push service deletes that device and keeps the others', asy
 
 test('a 404 from the push service deletes that device too', async () => {
   const { user } = await createPatient();
-  const device = await savedDevice(user.id);
+  const device = await savedDevice(user.userId);
   sendNotification.mockRejectedValue(pushServiceError(404));
 
   expect(await sendPush(device, PAYLOAD)).toEqual({ ok: false, gone: true });
@@ -91,7 +91,7 @@ test('a 404 from the push service deletes that device too', async () => {
 
 test('any other failure keeps the device and only reports it', async () => {
   const { user } = await createPatient();
-  const device = await savedDevice(user.id);
+  const device = await savedDevice(user.userId);
 
   for (const error of [pushServiceError(500), pushServiceError(429), new Error('Socket hang up')]) {
     sendNotification.mockRejectedValueOnce(error);
@@ -105,7 +105,7 @@ test('the keys are set once, not on every push', async () => {
   vi.resetModules();
   const fresh = await import('@/lib/push');
   const { user } = await createPatient();
-  const device = await savedDevice(user.id);
+  const device = await savedDevice(user.userId);
   sendNotification.mockResolvedValue({ statusCode: 201 });
 
   await fresh.sendPush(device, PAYLOAD);

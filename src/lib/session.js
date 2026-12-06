@@ -15,11 +15,11 @@ function getSecret() {
   return new TextEncoder().encode(secret);
 }
 
-// FR2 Keep the user logged in for seven days
+// FR2 Keep the user logged in for seven days; the subject is the numeric userId
 export async function setSession(response, user) {
   const token = await new SignJWT({ role: user.role })
     .setProtectedHeader({ alg: 'HS256' })
-    .setSubject(String(user.id))
+    .setSubject(String(user.userId))
     .setIssuedAt()
     .setExpirationTime('7d')
     .sign(getSecret());

@@ -27,11 +27,11 @@ export function DueList({ onAnswered }) {
   }, []);
 
   // NIR4 A logged dose leaves the list at once, and a line says how it was recorded
-  function handleAnswered(answeredDose, result) {
+  function handleAnswered(answeredDose, status) {
     setDoses((current) => current.filter((dose) => dose.reminderId !== answeredDose.reminderId));
-    setLastAnswer({ ...answeredDose, status: result.status });
-    // The dashboard passes this in to update its totals too
-    onAnswered?.(result);
+    setLastAnswer({ ...answeredDose, status });
+    // The dashboard passes this in to read its totals again
+    if (onAnswered) onAnswered();
   }
 
   return (
@@ -65,7 +65,7 @@ export function DueList({ onAnswered }) {
               <div
                 role="group"
                 aria-labelledby={`due-dose-${dose.reminderId}`}
-                className="flex flex-col gap-4 rounded-xl border border-border p-4"
+                className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
               >
                 <div id={`due-dose-${dose.reminderId}`} className="flex flex-col gap-1">
                   <p className="text-2xl font-bold wrap-break-word">{dose.medicineName}</p>
@@ -77,7 +77,7 @@ export function DueList({ onAnswered }) {
                 <DoseActions
                   reminderId={dose.reminderId}
                   primary={index === 0}
-                  onAnswered={(result) => handleAnswered(dose, result)}
+                  onAnswered={(status) => handleAnswered(dose, status)}
                 />
               </div>
             </li>

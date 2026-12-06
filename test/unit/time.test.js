@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest';
-import { localDateTime, nextOccurrenceAfter, occurrencesBetween, todayIn } from '@/lib/time';
+import {
+  TIME_ZONE,
+  localDateTime,
+  nextOccurrenceAfter,
+  occurrencesBetween,
+  timeText,
+  timeValue,
+  todayIn,
+} from '@/lib/time';
 
 // Cairo is UTC+2 in winter and UTC+3 from 24 April to 29 October 2026
 const CAIRO = 'Africa/Cairo';
@@ -10,7 +18,6 @@ function makeSchedule(fields = {}) {
   return {
     time: '08:00',
     frequency: 'DAILY',
-    daysOfWeek: [],
     startDate: new Date('2026-01-01'),
     endDate: null,
     ...fields,
@@ -36,7 +43,7 @@ test('a daily schedule is due once a day at its local time', () => {
 
 test('specific days are due only on the chosen weekdays', () => {
   // Sunday 1 March to Sunday 8 March; 1 is Monday and 3 is Wednesday
-  const schedule = makeSchedule({ frequency: 'SPECIFIC_DAYS', daysOfWeek: [1, 3] });
+  const schedule = makeSchedule({ frequency: '1,3' });
   expect(between(schedule, '2026-03-01T00:00:00Z', '2026-03-08T00:00:00Z')).toEqual([
     '2026-03-02T06:00:00.000Z',
     '2026-03-04T06:00:00.000Z',
@@ -45,7 +52,7 @@ test('specific days are due only on the chosen weekdays', () => {
 
 test('specific days use the weekday in the patient zone, not in UTC', () => {
   // Monday 00:30 in Cairo is still Sunday in UTC
-  const schedule = makeSchedule({ time: '00:30', frequency: 'SPECIFIC_DAYS', daysOfWeek: [1] });
+  const schedule = makeSchedule({ time: '00:30', frequency: '1' });
   expect(between(schedule, '2026-03-01T00:00:00Z', '2026-03-03T00:00:00Z')).toEqual([
     '2026-03-01T22:30:00.000Z',
   ]);
@@ -155,7 +162,7 @@ test('the next occurrence moves to the next day once today has passed', () => {
 
 test('the next occurrence of a weekly dose that just passed is a week later', () => {
   // Thursday 15 January, 09:00 in Cairo; 4 is Thursday
-  const schedule = makeSchedule({ frequency: 'SPECIFIC_DAYS', daysOfWeek: [4] });
+  const schedule = makeSchedule({ frequency: '4' });
   expect(nextAfter(schedule, '2026-01-15T07:00:00Z')).toBe('2026-01-22T06:00:00.000Z');
 });
 
@@ -186,4 +193,56 @@ test('local date, time and today follow the patient zone across midnight UTC', (
   const summerNight = new Date('2026-07-01T21:15:00Z');
   expect(localDateTime(summerNight, CAIRO)).toEqual({ date: '2026-07-02', time: '00:15' });
   expect(todayIn(CAIRO, summerNight)).toBe('2026-07-02');
+});
+
+test('every account is in Cairo', () => {
+  expect(TIME_ZONE).toBe('Africa/Cairo');
+});
+
+test('timeValue stores "HH:mm" as that time on 1 January 1970 in UTC', () => {
+  expect(timeValue('08:00')).toEqual(new Date('1970-01-01T08:00:00.000Z'));
+  expect(timeValue('00:00')).toEqual(new Date('1970-01-01T00:00:00.000Z'));
+  expect(timeValue('23:59')).toEqual(new Date('1970-01-01T23:59:00.000Z'));
+});
+
+test('timeText gives the stored time back as "HH:mm"', () => {
+  expect(timeText(new Date('1970-01-01T08:00:00.000Z'))).toBe('08:00');
+  expect(timeText(new Date('1970-01-01T21:30:00.000Z'))).toBe('21:30');
+  // Seconds are never stored, so they never show
+  expect(timeText(new Date('1970-01-01T07:05:59.000Z'))).toBe('07:05');
+});
+
+test('timeValue and timeText undo each other for every minute of the day', () => {
+  for (let minute = 0; minute < 24 * 60; minute += 1) {
+    const hours = String(Math.floor(minute / 60)).padStart(2, '0');
+    const minutes = String(minute % 60).padStart(2, '0');
+    const text = `${hours}:${minutes}`;
+    expect(timeText(timeValue(text))).toBe(text);
+  }
+});
+
+test('a frequency of "DAILY" is due every day of the week', () => {
+  // Sunday 1 March to Sunday 8 March 2026
+  const doses = between(makeSchedule(), '2026-03-01T00:00:00Z', '2026-03-08T00:00:00Z');
+  expect(doses).toHaveLength(7);
+});
+
+test('a frequency of day numbers is due on those days only, Sunday being 0', () => {
+  // Sunday 1 March to Sunday 8 March 2026, the second Sunday's 08:00 included
+  const weekend = makeSchedule({ frequency: '0,6' });
+  expect(between(weekend, '2026-03-01T00:00:00Z', '2026-03-08T12:00:00Z')).toEqual([
+    '2026-03-01T06:00:00.000Z',
+    '2026-03-07T06:00:00.000Z',
+    '2026-03-08T06:00:00.000Z',
+  ]);
+
+  const everyDay = makeSchedule({ frequency: '0,1,2,3,4,5,6' });
+  expect(between(everyDay, '2026-03-01T00:00:00Z', '2026-03-08T00:00:00Z')).toEqual(
+    between(makeSchedule(), '2026-03-01T00:00:00Z', '2026-03-08T00:00:00Z'),
+  );
+
+  // Friday is 5: the next one after Sunday 1 March is 6 March
+  expect(nextAfter(makeSchedule({ frequency: '5' }), '2026-03-01T00:00:00Z')).toBe(
+    '2026-03-06T06:00:00.000Z',
+  );
 });

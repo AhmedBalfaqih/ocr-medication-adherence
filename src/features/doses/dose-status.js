@@ -8,9 +8,9 @@ const DAY_AND_DATE = { weekday: 'long', day: 'numeric', month: 'long' };
 
 // Each answer has a word and an icon, so the status never shows by color alone
 export const ANSWERS = {
-  TAKEN: { word: 'taken', icon: CheckmarkCircle02Icon },
-  SKIPPED: { word: 'skipped', icon: SkipForwardIcon },
-  MISSED: { word: 'missed', icon: CancelCircleIcon },
+  TAKEN: { word: 'taken', icon: CheckmarkCircle02Icon, colors: 'bg-green-50 text-green-800' },
+  SKIPPED: { word: 'skipped', icon: SkipForwardIcon, colors: 'bg-amber-50 text-amber-800' },
+  MISSED: { word: 'missed', icon: CancelCircleIcon, colors: 'bg-red-50 text-red-800' },
 };
 
 // DR4 An older dose shows its day, so it is never mistaken for today's

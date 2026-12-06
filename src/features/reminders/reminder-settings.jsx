@@ -9,7 +9,11 @@ import {
   NotificationOff01Icon,
 } from '@hugeicons/core-free-icons';
 import { Button } from '@/components/ui/button';
-import { api } from '@/lib/api';
+import {
+  readPushState,
+  subscribeThisDevice,
+  unsubscribeThisDevice,
+} from '@/features/reminders/push-device';
 
 const TURN_ON_FAILED = 'Reminders could not be turned on for this device. Please try again.';
 const TURN_OFF_FAILED = 'Reminders could not be turned off for this device. Please try again.';
@@ -23,48 +27,6 @@ const STATUS = {
   on: { icon: Notification01Icon, text: 'Reminders are on for this device.' },
 };
 
-// iOS gives push only to the Home Screen app; an iPad can name itself a Mac
-function isIosOutsideHomeScreen() {
-  const userAgent = navigator.userAgent;
-  const isIos =
-    /iPhone|iPad|iPod/.test(userAgent) ||
-    (userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1);
-  const isHomeScreenApp =
-    navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  return isIos && !isHomeScreenApp;
-}
-
-async function readState() {
-  if (isIosOutsideHomeScreen()) return 'home-screen';
-  const canPush =
-    'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  if (!canPush) return 'unsupported';
-  if (Notification.permission === 'denied') return 'blocked';
-  if (Notification.permission !== 'granted') return 'off';
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration) return 'off';
-  const subscription = await registration.pushManager.getSubscription();
-  return subscription ? 'on' : 'off';
-}
-
-// subscribe() wants the public key as bytes, and it is stored as base64url text
-function keyToBytes(base64Url) {
-  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-  return Uint8Array.from(window.atob(padded), (character) => character.charCodeAt(0));
-}
-
-// A 404 means the server had already dropped this device, which is what turning off wants
-async function forgetSubscription(endpoint) {
-  try {
-    await api(`/push/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, {
-      method: 'DELETE',
-    });
-  } catch (error) {
-    if (error.status !== 404) throw error;
-  }
-}
-
 // FR10 Reminders on this device; only a button press asks for permission
 export function ReminderSettings() {
   const [state, setState] = useState('loading');
@@ -74,7 +36,7 @@ export function ReminderSettings() {
   useEffect(() => {
     async function load() {
       try {
-        setState(await readState());
+        setState(await readPushState());
       } catch {
         setState('unsupported');
       }
@@ -91,14 +53,7 @@ export function ReminderSettings() {
         setState(permission === 'denied' ? 'blocked' : 'off');
         return;
       }
-      // ready never settles if the worker failed to load, while register fails and shows the error
-      await navigator.serviceWorker.register('/sw.js');
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: keyToBytes(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY),
-      });
-      await api('/push/subscriptions', { method: 'POST', body: subscription.toJSON() });
+      await subscribeThisDevice();
       setState('on');
     } catch {
       setError(TURN_ON_FAILED);
@@ -107,17 +62,11 @@ export function ReminderSettings() {
     }
   }
 
-  // The server forgets the device first, so no reminder reaches it after this
   async function handleTurnOff() {
     setWorking(true);
     setError('');
     try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription) {
-        await forgetSubscription(subscription.endpoint);
-        await subscription.unsubscribe();
-      }
+      await unsubscribeThisDevice();
       setState('off');
     } catch {
       setError(TURN_OFF_FAILED);

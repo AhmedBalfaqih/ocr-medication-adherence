@@ -69,14 +69,34 @@ async function seed() {
   for (const account of accounts) {
     const passwordHash = await bcrypt.hash(account.password, 12);
     // Running the seed again resets the name, password and status, never the role
-    await prisma.user.upsert({
+    const user = await prisma.user.upsert({
       where: { email: account.email },
       update: { name: account.name, passwordHash, status: 'ACTIVE' },
       create: { name: account.name, email: account.email, passwordHash, role: account.role },
-      select: { id: true },
+      select: { userId: true },
     });
+    await keepRoleRow(user.userId, account.role);
   }
   console.log(`Seeded ${accounts.length} accounts`);
+}
+
+// Figure 5 Patient and Administrator: made on the first run and kept as they are after that
+async function keepRoleRow(userId, role) {
+  if (role === 'ADMIN') {
+    await prisma.administrator.upsert({
+      where: { userId },
+      update: {},
+      create: { userId, accessLevel: 'full' },
+      select: { adminId: true },
+    });
+    return;
+  }
+  await prisma.patient.upsert({
+    where: { userId },
+    update: {},
+    create: { userId },
+    select: { patientId: true },
+  });
 }
 
 try {

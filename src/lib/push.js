@@ -1,9 +1,6 @@
 import webpush from 'web-push';
 import { prisma } from '@/lib/prisma';
 
-// The push service answers 404 or 410 once the browser has dropped the subscription
-const GONE_STATUSES = new Set([404, 410]);
-
 const PUSH_OPTIONS = {
   // A reminder an hour late is no help; the due list still shows the dose
   TTL: 60 * 60,
@@ -37,11 +34,14 @@ export async function sendPush(subscription, payload) {
     await webpush.sendNotification(target, JSON.stringify(payload), PUSH_OPTIONS);
     return { ok: true };
   } catch (error) {
-    if (!GONE_STATUSES.has(error.statusCode)) return { ok: false };
-    // A failed delete is tried again on the next push to this endpoint
-    await prisma.pushSubscription
-      .deleteMany({ where: { endpoint: subscription.endpoint } })
-      .catch(() => null);
+    // The push service answers 404 or 410 once the browser has dropped the subscription
+    const gone = error.statusCode === 404 || error.statusCode === 410;
+    if (!gone) return { ok: false };
+    try {
+      await prisma.pushSubscription.deleteMany({ where: { endpoint: subscription.endpoint } });
+    } catch {
+      // A failed delete is tried again on the next push to this endpoint
+    }
     return { ok: false, gone: true };
   }
 }

@@ -6,7 +6,14 @@ export async function api(path, { method = 'GET', body } = {}) {
     body: sendsBody ? JSON.stringify(body ?? {}) : undefined,
   });
   if (response.status === 204) return null;
-  const data = await response.json().catch(() => null);
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // A 201 with no body, such as a new medicine, leaves data as null
+  }
+
   if (!response.ok) {
     const error = new Error(data?.error?.message ?? 'Something went wrong.');
     error.status = response.status;
@@ -14,9 +21,4 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw error;
   }
   return data;
-}
-
-// FR13 Only a 401 means the session is missing or over; any other failure is a fault to retry
-export function isLoggedOut(error) {
-  return error?.status === 401;
 }

@@ -10,26 +10,19 @@ const STATUSES = {
   SUSPENDED: { word: 'Suspended', icon: UserBlock01Icon },
 };
 
-// The day the account was made, in the admin's own zone
-function formatJoinDate(createdAt, timeZone) {
-  return new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone }).format(
-    new Date(createdAt),
-  );
-}
-
-// FR14 Each account with its role, status and join date, and never any medical data
-export function AccountList({ accounts, timeZone, onChanged, onRemoved }) {
+// FR14 Each account with its name, email, role and status, and never any medical data
+export function AccountList({ accounts, onChanged, onRemoved }) {
   return (
     <ul className="flex flex-col gap-3">
       {accounts.map((account) => (
-        <li key={account.id}>
+        <li key={account.userId}>
           <div
             role="group"
-            aria-labelledby={`account-${account.id}`}
-            className="flex flex-col gap-4 rounded-xl border border-border p-4"
+            aria-labelledby={`account-${account.userId}`}
+            className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
           >
             <div className="flex flex-col gap-1">
-              <p id={`account-${account.id}`} className="text-xl font-bold wrap-break-word">
+              <p id={`account-${account.userId}`} className="text-xl font-bold wrap-break-word">
                 {account.name}
               </p>
               <p className="wrap-break-word">{account.email}</p>
@@ -41,12 +34,6 @@ export function AccountList({ accounts, timeZone, onChanged, onRemoved }) {
                   className="shrink-0"
                 />
                 {STATUSES[account.status].word}
-              </p>
-              <p>
-                Joined{' '}
-                <time dateTime={account.createdAt}>
-                  {formatJoinDate(account.createdAt, timeZone)}
-                </time>
               </p>
             </div>
             {/* Admin accounts cannot be changed here, so they get no buttons */}

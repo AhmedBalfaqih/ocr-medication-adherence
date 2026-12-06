@@ -37,31 +37,34 @@ function textRequest(path) {
   });
 }
 
-test('register creates a patient, hashes the password and sets the session cookie', async () => {
+test('register makes the User and Patient rows, hashes the password and sets no session', async () => {
   const email = uniqueEmail();
   const response = await register(
     registerRequest({ name: 'New Patient', email, password: 'a-good-password' }),
   );
 
   expect(response.status).toBe(201);
-  expect(await response.json()).toEqual({
-    id: expect.any(Number),
-    name: 'New Patient',
-    role: 'PATIENT',
-  });
-  expect(response.cookies.get('session')).toMatchObject({
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 604800,
-  });
+  expect(await response.text()).toBe('');
+  // UC1 the patient logs in next, so registering sets no cookie
+  expect(response.cookies.get('session')).toBeUndefined();
+  expect(response.headers.get('set-cookie')).toBeNull();
 
   const stored = await prisma.user.findUnique({
     where: { email },
-    select: { role: true, status: true, passwordHash: true },
+    select: {
+      userId: true,
+      role: true,
+      status: true,
+      passwordHash: true,
+      patient: { select: { userId: true, dateOfBirth: true, conditions: true } },
+      administrator: { select: { adminId: true } },
+    },
   });
   expect(stored.role).toBe('PATIENT');
   expect(stored.status).toBe('ACTIVE');
+  // Figure 5 Patient inherits User, so the new account has its Patient row and no admin row
+  expect(stored.patient).toEqual({ userId: stored.userId, dateOfBirth: null, conditions: null });
+  expect(stored.administrator).toBeNull();
   // bcrypt with cost 12, never the plain password
   expect(stored.passwordHash.startsWith('$2b$12$')).toBe(true);
 });
@@ -72,11 +75,7 @@ test('register then login sets an httpOnly, SameSite Lax cookie on path /', asyn
 
   const response = await login(loginRequest(email, 'a-good-password'));
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
-    id: expect.any(Number),
-    name: 'New Patient',
-    role: 'PATIENT',
-  });
+  expect(await response.json()).toEqual({ loggedIn: true });
 
   const cookie = response.cookies.get('session');
   expect(cookie.value).not.toBe('');
@@ -132,12 +131,11 @@ test('register ignores a role or status in the body', async () => {
   );
 
   expect(response.status).toBe(201);
-  expect((await response.json()).role).toBe('PATIENT');
   const stored = await prisma.user.findUnique({
     where: { email },
-    select: { role: true, status: true },
+    select: { role: true, status: true, administrator: { select: { adminId: true } } },
   });
-  expect(stored).toEqual({ role: 'PATIENT', status: 'ACTIVE' });
+  expect(stored).toEqual({ role: 'PATIENT', status: 'ACTIVE', administrator: null });
 });
 
 test('register rejects a 7 character password and accepts 8 and 72', async () => {
@@ -185,15 +183,15 @@ test('a failed login is saved as an event without the email or password', async 
   await login(loginRequest(email, 'wrong-password-2'));
   const knownAccount = await prisma.systemEvent.findFirst({
     where: { type: 'LOGIN_FAILED' },
-    orderBy: { id: 'desc' },
+    orderBy: { eventId: 'desc' },
   });
-  expect(knownAccount).toMatchObject({ message: 'A login failed.', userId: user.id });
+  expect(knownAccount).toMatchObject({ message: 'A login failed.', userId: user.userId });
 
   const unknownEmail = uniqueEmail();
   await login(loginRequest(unknownEmail, 'wrong-password-3'));
   const unknownAccount = await prisma.systemEvent.findFirst({
     where: { type: 'LOGIN_FAILED' },
-    orderBy: { id: 'desc' },
+    orderBy: { eventId: 'desc' },
   });
   expect(unknownAccount).toMatchObject({ message: 'A login failed.', userId: null });
 
@@ -212,7 +210,7 @@ test('a failed login is saved as an event without the email or password', async 
 test('a suspended patient cannot log in or use a cookie from before the suspension', async () => {
   const { user, email, password } = await createPatient();
   const cookie = await loginAs(email, password);
-  await prisma.user.update({ where: { id: user.id }, data: { status: 'SUSPENDED' } });
+  await prisma.user.update({ where: { userId: user.userId }, data: { status: 'SUSPENDED' } });
 
   const loginResponse = await login(loginRequest(email, password));
   expect(loginResponse.status).toBe(401);
@@ -269,12 +267,11 @@ test('me returns only the public fields and today in the patient zone', async ()
   expect(response.status).toBe(200);
   const body = await response.json();
   expect(body).toEqual({
-    id: user.id,
+    userId: user.userId,
     name: 'Test Patient',
     email,
     role: 'PATIENT',
     status: 'ACTIVE',
-    timezone: 'Africa/Cairo',
     dateOfBirth: null,
     conditions: null,
     today: expect.any(String),
@@ -283,11 +280,38 @@ test('me returns only the public fields and today in the patient zone', async ()
   expect([before, after]).toContain(body.today);
 });
 
-test('the seeded admin can log in and is shown as an admin', async () => {
+test('the seeded admin logs in as an admin and has an Administrator row', async () => {
   const cookie = await loginAs(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD);
   const response = await me(makeRequest('/api/auth/me', { cookie }));
   expect(response.status).toBe(200);
-  expect((await response.json()).role).toBe('ADMIN');
+  const body = await response.json();
+  // An admin has no Patient row, so no health details
+  expect(body).toMatchObject({ role: 'ADMIN', dateOfBirth: null, conditions: null });
+
+  const admin = await prisma.user.findUnique({
+    where: { userId: body.userId },
+    select: {
+      administrator: { select: { accessLevel: true } },
+      patient: { select: { patientId: true } },
+    },
+  });
+  expect(admin).toEqual({ administrator: { accessLevel: 'full' }, patient: null });
+});
+
+test('the seeded patient has a Patient row and no Administrator row', async () => {
+  const patient = await prisma.user.findUnique({
+    where: { email: process.env.SEED_PATIENT_EMAIL.toLowerCase() },
+    select: {
+      role: true,
+      patient: { select: { patientId: true } },
+      administrator: { select: { adminId: true } },
+    },
+  });
+  expect(patient).toEqual({
+    role: 'PATIENT',
+    patient: { patientId: expect.any(Number) },
+    administrator: null,
+  });
 });
 
 test('a POST from another origin gets 403', async () => {

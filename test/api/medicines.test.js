@@ -7,14 +7,28 @@ import {
   PATCH as updateRoute,
 } from '@/app/api/medicines/[id]/route';
 import { prisma } from '@/lib/prisma';
-import { createMedicine, createPatient, loginAs, makeRequest, withParams } from '../helpers';
+import { nextOccurrenceAfter, timeText, timeValue, todayIn } from '@/lib/time';
+import {
+  createDoseLog,
+  createMedicine,
+  createPatient,
+  createReminder,
+  createSchedule,
+  loginAs,
+  makeRequest,
+  withParams,
+} from '../helpers';
 
+const CAIRO = 'Africa/Cairo';
 const OTHER_ORIGIN = 'https://other-site.example';
 const MEDICINE_NOT_FOUND = { error: { code: 'NOT_FOUND', message: 'Medicine not found.' } };
 const BAD_ID = { error: { code: 'NOT_FOUND', message: 'Not found.' } };
 const UNAUTHORIZED = { error: { code: 'UNAUTHORIZED', message: 'Please log in.' } };
 const FORBIDDEN = { error: { code: 'FORBIDDEN', message: 'You cannot do that.' } };
 const BAD_ORIGIN = { error: { code: 'BAD_ORIGIN', message: 'Request origin not allowed.' } };
+
+// UIR2 the add form asks for How often and Time with the details
+const FIRST_DOSE = { frequency: 'DAILY', time: '08:00' };
 
 afterAll(async () => {
   await prisma.$disconnect();
@@ -60,74 +74,137 @@ async function loggedInPatient() {
   return { ...patient, cookie };
 }
 
-function storedMedicine(id) {
-  return prisma.medicine.findUnique({ where: { id } });
+function storedMedicine(medicineId) {
+  return prisma.medicine.findUnique({ where: { medicineId } });
 }
 
-test('a patient adds a medicine and gets it back with 201', async () => {
+// The patient's medicines with their dose times and reminders, oldest first
+function savedMedicines(userId) {
+  return prisma.medicine.findMany({
+    where: { userId },
+    orderBy: { medicineId: 'asc' },
+    include: { schedules: { include: { reminders: true } } },
+  });
+}
+
+function dateText(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+test('UC3 adding a medicine saves it, then its first dose time and its next reminder', async () => {
+  const { user, cookie } = await loggedInPatient();
+
+  const before = new Date();
+  const response = await addMedicine(
+    { name: '  Paracetamol  ', dosage: ' 500 mg ', notes: '  After food  ', ...FIRST_DOSE },
+    cookie,
+  );
+  const after = new Date();
+  expect(response.status).toBe(201);
+  expect(await response.text()).toBe('');
+
+  const [medicine, ...others] = await savedMedicines(user.userId);
+  expect(others).toEqual([]);
+  expect(medicine).toMatchObject({ name: 'Paracetamol', dosage: '500 mg', notes: 'After food' });
+
+  // Figure 5 "Medicine 1 has 1..* Schedule": one dose time from today in Cairo, with no end
+  const [schedule, ...otherSchedules] = medicine.schedules;
+  expect(otherSchedules).toEqual([]);
+  expect(schedule).toMatchObject({
+    medicineId: medicine.medicineId,
+    time: timeValue('08:00'),
+    frequency: 'DAILY',
+    endDate: null,
+  });
+  expect([todayIn(CAIRO, before), todayIn(CAIRO, after)]).toContain(dateText(schedule.startDate));
+  expect(schedule.updatedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
+  expect(schedule.updatedAt.getTime()).toBeLessThanOrEqual(after.getTime());
+
+  // Figure 5 "Schedule 1 generates 1..* Reminder": the next dose after the save is waiting
+  const rule = { ...schedule, time: timeText(schedule.time) };
+  expect(schedule.reminders).toEqual([
+    expect.objectContaining({
+      reminderTime: nextOccurrenceAfter(rule, CAIRO, schedule.updatedAt),
+      status: 'PENDING',
+      snoozedUntil: null,
+    }),
+  ]);
+});
+
+test('a medicine on chosen days keeps the days in order and waits for a chosen day', async () => {
   const { user, cookie } = await loggedInPatient();
 
   const response = await addMedicine(
-    { name: '  Paracetamol  ', dosage: ' 500 mg ', notes: '  After food  ' },
+    { name: 'Ibuprofen', dosage: '200 mg', frequency: '3,1', time: '21:30' },
     cookie,
   );
   expect(response.status).toBe(201);
-  const medicine = await response.json();
-  expect(medicine).toEqual({
-    id: expect.any(Number),
-    name: 'Paracetamol',
-    dosage: '500 mg',
-    notes: 'After food',
-    source: 'MANUAL',
-    createdAt: expect.any(String),
-    updatedAt: expect.any(String),
-  });
 
-  const stored = await storedMedicine(medicine.id);
-  expect(stored).toMatchObject({ userId: user.id, name: 'Paracetamol', source: 'MANUAL' });
+  const [medicine] = await savedMedicines(user.userId);
+  const [schedule] = medicine.schedules;
+  expect(schedule).toMatchObject({ frequency: '1,3', time: timeValue('21:30') });
+  const [reminder] = schedule.reminders;
+  // Monday is 1 and Wednesday is 3; 21:30 in Cairo is the same date in UTC
+  expect([1, 3]).toContain(reminder.reminderTime.getUTCDay());
+  expect(reminder.reminderTime.getTime()).toBeGreaterThan(schedule.updatedAt.getTime());
 });
 
 test('blank or missing notes are saved as null', async () => {
-  const { cookie } = await loggedInPatient();
+  const { user, cookie } = await loggedInPatient();
 
-  const blank = await addMedicine({ name: 'Paracetamol', dosage: '500 mg', notes: '   ' }, cookie);
+  const blank = await addMedicine(
+    { name: 'Paracetamol', dosage: '500 mg', notes: '   ', ...FIRST_DOSE },
+    cookie,
+  );
   expect(blank.status).toBe(201);
-  const blankMedicine = await blank.json();
-  expect(blankMedicine.notes).toBeNull();
-  expect((await storedMedicine(blankMedicine.id)).notes).toBeNull();
-
-  const missing = await addMedicine({ name: 'Ibuprofen', dosage: '200 mg' }, cookie);
+  const missing = await addMedicine({ name: 'Ibuprofen', dosage: '200 mg', ...FIRST_DOSE }, cookie);
   expect(missing.status).toBe(201);
-  expect((await missing.json()).notes).toBeNull();
+
+  const medicines = await savedMedicines(user.userId);
+  expect(medicines.map((medicine) => medicine.notes)).toEqual([null, null]);
 });
 
-test('the list holds only my medicines, newest first', async () => {
+test('UIR2 a medicine without How often or Time gets 400 and nothing is saved', async () => {
+  const { user, cookie } = await loggedInPatient();
+  const details = { name: 'Paracetamol', dosage: '500 mg' };
+
+  const noFrequency = await addMedicine({ ...details, time: '08:00' }, cookie);
+  expect(noFrequency.status).toBe(400);
+  expect(await noFrequency.json()).toEqual({
+    error: { code: 'VALIDATION', message: 'Please choose how often.' },
+  });
+
+  const noDays = await addMedicine({ ...details, frequency: '', time: '08:00' }, cookie);
+  expect(noDays.status).toBe(400);
+  expect(await noDays.json()).toEqual({
+    error: { code: 'VALIDATION', message: 'Please choose at least one day.' },
+  });
+
+  const noTime = await addMedicine({ ...details, frequency: 'DAILY' }, cookie);
+  expect(noTime.status).toBe(400);
+  expect(await noTime.json()).toEqual({
+    error: { code: 'VALIDATION', message: 'Please choose a time.' },
+  });
+
+  expect(await prisma.medicine.count({ where: { userId: user.userId } })).toBe(0);
+});
+
+test('the list holds only my medicines, the newest first', async () => {
   const patientA = await loggedInPatient();
   const patientB = await createPatient();
-  // Saved first but dated later, so the order must come from createdAt
-  const newer = await createMedicine(patientA.user.id, {
+  const older = await createMedicine(patientA.user.userId, { name: 'Morning Tablet' });
+  const newer = await createMedicine(patientA.user.userId, {
     name: 'Evening Tablet',
-    createdAt: new Date('2026-10-02T09:00:00Z'),
+    notes: 'With water',
   });
-  const older = await createMedicine(patientA.user.id, {
-    name: 'Morning Tablet',
-    createdAt: new Date('2026-10-01T09:00:00Z'),
-  });
-  await createMedicine(patientB.user.id, { name: 'Other Tablet' });
+  await createMedicine(patientB.user.userId, { name: 'Other Tablet' });
 
   const response = await listMedicines(patientA.cookie);
   expect(response.status).toBe(200);
-  const medicines = await response.json();
-  expect(medicines.map((medicine) => medicine.id)).toEqual([newer.id, older.id]);
-  expect(medicines[0]).toEqual({
-    id: newer.id,
-    name: 'Evening Tablet',
-    dosage: '500 mg',
-    notes: null,
-    source: 'MANUAL',
-    createdAt: '2026-10-02T09:00:00.000Z',
-    updatedAt: newer.updatedAt.toISOString(),
-  });
+  expect(await response.json()).toEqual([
+    { medicineId: newer.medicineId, name: 'Evening Tablet', dosage: '500 mg', notes: 'With water' },
+    { medicineId: older.medicineId, name: 'Morning Tablet', dosage: '500 mg', notes: null },
+  ]);
 });
 
 test('a patient with no medicines gets an empty list', async () => {
@@ -140,117 +217,125 @@ test('a patient with no medicines gets an empty list', async () => {
 
 test('a patient reads, edits and deletes their own medicine', async () => {
   const { user, cookie } = await loggedInPatient();
-  const medicine = await createMedicine(user.id, { notes: 'With water' });
+  const medicine = await createMedicine(user.userId, { notes: 'With water' });
 
-  const read = await readMedicine(medicine.id, cookie);
+  const read = await readMedicine(medicine.medicineId, cookie);
   expect(read.status).toBe(200);
   expect(await read.json()).toEqual({
-    id: medicine.id,
+    medicineId: medicine.medicineId,
     name: 'Test Medicine',
     dosage: '500 mg',
     notes: 'With water',
-    source: 'MANUAL',
-    createdAt: medicine.createdAt.toISOString(),
-    updatedAt: medicine.updatedAt.toISOString(),
+    hasPhoto: false,
   });
 
   const updated = await updateMedicine(
-    medicine.id,
+    medicine.medicineId,
     { name: ' Amoxicillin ', dosage: '250 mg', notes: 'After breakfast' },
     cookie,
   );
-  expect(updated.status).toBe(200);
-  expect(await updated.json()).toMatchObject({
-    id: medicine.id,
-    name: 'Amoxicillin',
-    dosage: '250 mg',
-    notes: 'After breakfast',
-    source: 'MANUAL',
-  });
-  expect(await storedMedicine(medicine.id)).toMatchObject({
-    userId: user.id,
+  expect(updated.status).toBe(204);
+  expect(await updated.text()).toBe('');
+  expect(await storedMedicine(medicine.medicineId)).toEqual({
+    medicineId: medicine.medicineId,
+    userId: user.userId,
     name: 'Amoxicillin',
     dosage: '250 mg',
     notes: 'After breakfast',
   });
 
-  const deleted = await deleteMedicine(medicine.id, cookie);
+  const deleted = await deleteMedicine(medicine.medicineId, cookie);
   expect(deleted.status).toBe(204);
   expect(await deleted.text()).toBe('');
-  expect(await storedMedicine(medicine.id)).toBeNull();
+  expect(await storedMedicine(medicine.medicineId)).toBeNull();
 
-  const readAgain = await readMedicine(medicine.id, cookie);
+  const readAgain = await readMedicine(medicine.medicineId, cookie);
   expect(readAgain.status).toBe(404);
   expect(await readAgain.json()).toEqual(MEDICINE_NOT_FOUND);
 
-  const deleteAgain = await deleteMedicine(medicine.id, cookie);
+  const deleteAgain = await deleteMedicine(medicine.medicineId, cookie);
   expect(deleteAgain.status).toBe(404);
   expect(await deleteAgain.json()).toEqual(MEDICINE_NOT_FOUND);
 });
 
 test('an edit without notes keeps them and blank notes clear them', async () => {
   const { user, cookie } = await loggedInPatient();
-  const medicine = await createMedicine(user.id, { notes: 'With water' });
+  const medicine = await createMedicine(user.userId, { notes: 'With water' });
 
-  const kept = await updateMedicine(medicine.id, { name: 'Test Medicine', dosage: '1 g' }, cookie);
-  expect(kept.status).toBe(200);
-  expect(await kept.json()).toMatchObject({ dosage: '1 g', notes: 'With water' });
+  const kept = await updateMedicine(
+    medicine.medicineId,
+    { name: 'Test Medicine', dosage: '1 g' },
+    cookie,
+  );
+  expect(kept.status).toBe(204);
+  expect(await storedMedicine(medicine.medicineId)).toMatchObject({
+    dosage: '1 g',
+    notes: 'With water',
+  });
 
   const cleared = await updateMedicine(
-    medicine.id,
+    medicine.medicineId,
     { name: 'Test Medicine', dosage: '1 g', notes: '' },
     cookie,
   );
-  expect(cleared.status).toBe(200);
-  expect(await cleared.json()).toMatchObject({ notes: null });
-  expect((await storedMedicine(medicine.id)).notes).toBeNull();
+  expect(cleared.status).toBe(204);
+  expect((await storedMedicine(medicine.medicineId)).notes).toBeNull();
+});
+
+test('an edit changes only the name, dose and notes, never the dose times', async () => {
+  const { user, cookie } = await loggedInPatient();
+  const medicine = await createMedicine(user.userId);
+  const schedule = await createSchedule(medicine.medicineId);
+
+  const response = await updateMedicine(
+    medicine.medicineId,
+    { name: 'Changed', dosage: '1 g', frequency: '1', time: '21:00' },
+    cookie,
+  );
+  expect(response.status).toBe(204);
+  expect(await prisma.schedule.findMany({ where: { medicineId: medicine.medicineId } })).toEqual([
+    schedule,
+  ]);
 });
 
 test('deleting a medicine also removes its schedules, reminders and dose logs', async () => {
   const { user, cookie } = await loggedInPatient();
-  const medicine = await createMedicine(user.id);
-  const schedule = await prisma.schedule.create({
-    data: { medicineId: medicine.id, time: '08:00', startDate: new Date('2026-11-01') },
+  const medicine = await createMedicine(user.userId);
+  const schedule = await createSchedule(medicine.medicineId, {
+    startDate: new Date('2026-11-01'),
   });
-  const reminder = await prisma.reminder.create({
-    data: { scheduleId: schedule.id, reminderTime: new Date('2026-11-01T06:00:00Z') },
+  const reminder = await createReminder(schedule.scheduleId, {
+    reminderTime: new Date('2026-11-01T06:00:00Z'),
+    status: 'RESOLVED',
   });
-  await prisma.doseLog.create({
-    data: {
-      scheduleId: schedule.id,
-      reminderId: reminder.id,
-      status: 'TAKEN',
-      date: new Date('2026-11-01'),
-      time: '08:00',
-    },
-  });
+  await createDoseLog(reminder, 'TAKEN', '2026-11-01');
 
-  const response = await deleteMedicine(medicine.id, cookie);
+  const response = await deleteMedicine(medicine.medicineId, cookie);
   expect(response.status).toBe(204);
-  expect(await prisma.schedule.count({ where: { id: schedule.id } })).toBe(0);
-  expect(await prisma.reminder.count({ where: { id: reminder.id } })).toBe(0);
-  expect(await prisma.doseLog.count({ where: { reminderId: reminder.id } })).toBe(0);
+  expect(await prisma.schedule.count({ where: { scheduleId: schedule.scheduleId } })).toBe(0);
+  expect(await prisma.reminder.count({ where: { reminderId: reminder.reminderId } })).toBe(0);
+  expect(await prisma.doseLog.count({ where: { reminderId: reminder.reminderId } })).toBe(0);
 });
 
 test('another patient gets 404 on my medicine and it stays the same', async () => {
   const patientA = await createPatient();
   const patientB = await loggedInPatient();
-  const medicine = await createMedicine(patientA.user.id, { notes: 'With water' });
+  const medicine = await createMedicine(patientA.user.userId, { notes: 'With water' });
 
   const responses = [
-    await readMedicine(medicine.id, patientB.cookie),
+    await readMedicine(medicine.medicineId, patientB.cookie),
     await updateMedicine(
-      medicine.id,
+      medicine.medicineId,
       { name: 'Changed', dosage: '1 g', notes: 'Changed' },
       patientB.cookie,
     ),
-    await deleteMedicine(medicine.id, patientB.cookie),
+    await deleteMedicine(medicine.medicineId, patientB.cookie),
   ];
   for (const response of responses) {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual(MEDICINE_NOT_FOUND);
   }
-  expect(await storedMedicine(medicine.id)).toEqual(medicine);
+  expect(await storedMedicine(medicine.medicineId)).toEqual(medicine);
 
   const listB = await listMedicines(patientB.cookie);
   expect(await listB.json()).toEqual([]);
@@ -274,70 +359,73 @@ test('an id that is not a number or is too large gets 404', async () => {
 
 test('every medicine route needs a session', async () => {
   const { user } = await createPatient();
-  const medicine = await createMedicine(user.id);
+  const medicine = await createMedicine(user.userId);
 
   const responses = [
     await listMedicines(),
-    await addMedicine({ name: 'Paracetamol', dosage: '500 mg' }),
-    await readMedicine(medicine.id),
-    await updateMedicine(medicine.id, { name: 'Changed', dosage: '1 g' }),
-    await deleteMedicine(medicine.id),
+    await addMedicine({ name: 'Paracetamol', dosage: '500 mg', ...FIRST_DOSE }),
+    await readMedicine(medicine.medicineId),
+    await updateMedicine(medicine.medicineId, { name: 'Changed', dosage: '1 g' }),
+    await deleteMedicine(medicine.medicineId),
   ];
   for (const response of responses) {
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual(UNAUTHORIZED);
   }
-  expect(await storedMedicine(medicine.id)).toEqual(medicine);
+  expect(await storedMedicine(medicine.medicineId)).toEqual(medicine);
 });
 
 test('the admin gets 403 on every medicine route', async () => {
   const adminCookie = await loginAs(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD);
   const { user } = await createPatient();
-  const medicine = await createMedicine(user.id);
+  const medicine = await createMedicine(user.userId);
 
   const responses = [
     await listMedicines(adminCookie),
-    await addMedicine({ name: 'Paracetamol', dosage: '500 mg' }, adminCookie),
-    await readMedicine(medicine.id, adminCookie),
-    await updateMedicine(medicine.id, { name: 'Changed', dosage: '1 g' }, adminCookie),
-    await deleteMedicine(medicine.id, adminCookie),
+    await addMedicine({ name: 'Paracetamol', dosage: '500 mg', ...FIRST_DOSE }, adminCookie),
+    await readMedicine(medicine.medicineId, adminCookie),
+    await updateMedicine(medicine.medicineId, { name: 'Changed', dosage: '1 g' }, adminCookie),
+    await deleteMedicine(medicine.medicineId, adminCookie),
   ];
   for (const response of responses) {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual(FORBIDDEN);
   }
-  expect(await storedMedicine(medicine.id)).toEqual(medicine);
+  expect(await storedMedicine(medicine.medicineId)).toEqual(medicine);
 
   const admin = await prisma.user.findUnique({
     where: { email: process.env.SEED_ADMIN_EMAIL.toLowerCase() },
-    select: { id: true },
+    select: { userId: true },
   });
-  expect(await prisma.medicine.count({ where: { userId: admin.id } })).toBe(0);
+  expect(await prisma.medicine.count({ where: { userId: admin.userId } })).toBe(0);
 });
 
 test('a missing name or dose gets 400 with a plain message', async () => {
   const { user, cookie } = await loggedInPatient();
 
-  const noName = await addMedicine({ dosage: '500 mg' }, cookie);
+  const noName = await addMedicine({ dosage: '500 mg', ...FIRST_DOSE }, cookie);
   expect(noName.status).toBe(400);
   expect(await noName.json()).toEqual({
     error: { code: 'VALIDATION', message: 'Please enter the medicine name.' },
   });
 
-  const blankDose = await addMedicine({ name: 'Paracetamol', dosage: '   ' }, cookie);
+  const blankDose = await addMedicine(
+    { name: 'Paracetamol', dosage: '   ', ...FIRST_DOSE },
+    cookie,
+  );
   expect(blankDose.status).toBe(400);
   expect(await blankDose.json()).toEqual({
     error: { code: 'VALIDATION', message: 'Please enter the dose, for example 500 mg.' },
   });
-  expect(await prisma.medicine.count({ where: { userId: user.id } })).toBe(0);
+  expect(await prisma.medicine.count({ where: { userId: user.userId } })).toBe(0);
 
-  const medicine = await createMedicine(user.id);
-  const badEdit = await updateMedicine(medicine.id, { name: '', dosage: '1 g' }, cookie);
+  const medicine = await createMedicine(user.userId);
+  const badEdit = await updateMedicine(medicine.medicineId, { name: '', dosage: '1 g' }, cookie);
   expect(badEdit.status).toBe(400);
   expect(await badEdit.json()).toEqual({
     error: { code: 'VALIDATION', message: 'Please enter the medicine name.' },
   });
-  expect(await storedMedicine(medicine.id)).toEqual(medicine);
+  expect(await storedMedicine(medicine.medicineId)).toEqual(medicine);
 });
 
 test('a user id or medicine id in the body is ignored', async () => {
@@ -345,65 +433,77 @@ test('a user id or medicine id in the body is ignored', async () => {
   const patientB = await createPatient();
 
   const response = await addMedicine(
-    { name: 'Paracetamol', dosage: '500 mg', id: 999999, userId: patientB.user.id },
+    {
+      name: 'Paracetamol',
+      dosage: '500 mg',
+      ...FIRST_DOSE,
+      medicineId: 999999,
+      userId: patientB.user.userId,
+    },
     patientA.cookie,
   );
   expect(response.status).toBe(201);
-  const medicine = await response.json();
-  expect(medicine.id).not.toBe(999999);
-  expect(await storedMedicine(medicine.id)).toMatchObject({ userId: patientA.user.id });
-  expect(await prisma.medicine.count({ where: { userId: patientB.user.id } })).toBe(0);
+  const [medicine] = await savedMedicines(patientA.user.userId);
+  expect(medicine.medicineId).not.toBe(999999);
+  expect(await prisma.medicine.count({ where: { userId: patientB.user.userId } })).toBe(0);
 
   const edited = await updateMedicine(
-    medicine.id,
-    { name: 'Paracetamol', dosage: '1 g', userId: patientB.user.id },
+    medicine.medicineId,
+    { name: 'Paracetamol', dosage: '1 g', userId: patientB.user.userId },
     patientA.cookie,
   );
-  expect(edited.status).toBe(200);
-  expect(await storedMedicine(medicine.id)).toMatchObject({
-    userId: patientA.user.id,
+  expect(edited.status).toBe(204);
+  expect(await storedMedicine(medicine.medicineId)).toMatchObject({
+    userId: patientA.user.userId,
     dosage: '1 g',
   });
-  expect(await prisma.medicine.count({ where: { userId: patientB.user.id } })).toBe(0);
+  expect(await prisma.medicine.count({ where: { userId: patientB.user.userId } })).toBe(0);
 });
 
-test('an OCR medicine without the confirm step gets 400 and nothing is saved', async () => {
+test('a scanned medicine without the confirm step gets 400 and nothing is saved', async () => {
   const { user, cookie } = await loggedInPatient();
-  const refused = {
-    error: { code: 'VALIDATION', message: 'Please confirm the scanned details before saving.' },
-  };
 
-  const added = await addMedicine({ name: 'Paracetamol', dosage: '500 mg', source: 'OCR' }, cookie);
-  expect(added.status).toBe(400);
-  expect(await added.json()).toEqual(refused);
-  expect(await prisma.medicine.count({ where: { userId: user.id } })).toBe(0);
-
-  const medicine = await createMedicine(user.id);
-  const edited = await updateMedicine(
-    medicine.id,
-    { name: 'Paracetamol', dosage: '1 g', source: 'OCR' },
+  const added = await addMedicine(
+    {
+      name: 'Paracetamol',
+      dosage: '500 mg',
+      ...FIRST_DOSE,
+      scan: { extractedText: 'PARACETAMOL 500 mg', photo: '/9j/AAAA' },
+    },
     cookie,
   );
-  expect(edited.status).toBe(400);
-  expect(await edited.json()).toEqual(refused);
-  expect(await storedMedicine(medicine.id)).toEqual(medicine);
+  expect(added.status).toBe(400);
+  expect(await added.json()).toEqual({
+    error: { code: 'VALIDATION', message: 'Please confirm the scanned details before saving.' },
+  });
+  expect(await prisma.medicine.count({ where: { userId: user.userId } })).toBe(0);
+  expect(await prisma.oCRScan.count({ where: { userId: user.userId } })).toBe(0);
 });
 
 test('a medicine change from another origin gets 403 and changes nothing', async () => {
   const { user, cookie } = await loggedInPatient();
-  const medicine = await createMedicine(user.id);
+  const medicine = await createMedicine(user.userId);
 
   const responses = [
-    await addMedicine({ name: 'Paracetamol', dosage: '500 mg' }, cookie, OTHER_ORIGIN),
-    await updateMedicine(medicine.id, { name: 'Changed', dosage: '1 g' }, cookie, OTHER_ORIGIN),
-    await deleteMedicine(medicine.id, cookie, OTHER_ORIGIN),
+    await addMedicine(
+      { name: 'Paracetamol', dosage: '500 mg', ...FIRST_DOSE },
+      cookie,
+      OTHER_ORIGIN,
+    ),
+    await updateMedicine(
+      medicine.medicineId,
+      { name: 'Changed', dosage: '1 g' },
+      cookie,
+      OTHER_ORIGIN,
+    ),
+    await deleteMedicine(medicine.medicineId, cookie, OTHER_ORIGIN),
   ];
   for (const response of responses) {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual(BAD_ORIGIN);
   }
-  expect(await storedMedicine(medicine.id)).toEqual(medicine);
-  expect(await prisma.medicine.count({ where: { userId: user.id } })).toBe(1);
+  expect(await storedMedicine(medicine.medicineId)).toEqual(medicine);
+  expect(await prisma.medicine.count({ where: { userId: user.userId } })).toBe(1);
 });
 
 test('a medicine add or edit that is not JSON gets 415', async () => {

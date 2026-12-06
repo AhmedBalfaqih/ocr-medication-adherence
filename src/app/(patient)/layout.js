@@ -10,7 +10,8 @@ export default function PatientLayout({ children }) {
     <RequireUser role="PATIENT">
       <ServiceWorker />
       <AppNav />
-      <main className="mx-auto w-full max-w-2xl p-4">{children}</main>
+      {/* Room at the bottom on phones, so the menu bar never covers a button */}
+      <main className="mx-auto w-full max-w-2xl p-4 pb-28 md:pb-4">{children}</main>
     </RequireUser>
   );
 }

@@ -14,7 +14,7 @@ const eslintConfig = defineConfig([
   ]),
   {
     rules: {
-      // Vercel's Node 26 has no global Temporal, so date code imports it (design change 54)
+      // Vercel's Node 26 has no global Temporal, so date code imports it (design change 21)
       'no-restricted-globals': [
         'error',
         {

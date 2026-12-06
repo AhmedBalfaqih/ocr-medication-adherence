@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { occurrencesBetween } from '@/lib/time';
-import { isMissed, pushPayload, windowStart } from '@/services/scheduler';
+import { isMissed, isOutdated, pushPayload, reminderTimes, windowStart } from '@/services/reminder';
 
 // Only the rules are tested here, so the database is never touched
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
@@ -13,15 +13,15 @@ function makeSchedule(fields = {}) {
   return {
     time: '08:00',
     frequency: 'DAILY',
-    daysOfWeek: [],
     startDate: new Date('2024-03-01'),
     endDate: null,
+    updatedAt: new Date('2024-03-01'),
     ...fields,
   };
 }
 
 function missedAt(schedule, reminderTime, now) {
-  return isMissed(schedule, CAIRO, new Date(reminderTime), new Date(now));
+  return isMissed(schedule, new Date(reminderTime), new Date(now));
 }
 
 // The doses a tick at this moment counts, worked out the way the tick does it
@@ -31,9 +31,13 @@ function dosesAt(schedule, now) {
   return doses.map((instant) => instant.toISOString());
 }
 
+function rowsAt(schedule, now) {
+  return reminderTimes(schedule, new Date(now)).map((instant) => instant.toISOString());
+}
+
 test('NIR2 a reminder names the medicine, its dose and the local time', () => {
-  const reminder = { id: 41, reminderTime: new Date('2024-03-04T06:00:00Z') };
-  expect(pushPayload(reminder, { name: 'Testamol', dosage: '500 mg' }, CAIRO)).toEqual({
+  const reminder = { reminderId: 41, reminderTime: new Date('2024-03-04T06:00:00Z') };
+  expect(pushPayload(reminder, { name: 'Testamol', dosage: '500 mg' })).toEqual({
     reminderId: 41,
     title: 'Testamol',
     body: '500 mg due at 08:00',
@@ -43,8 +47,8 @@ test('NIR2 a reminder names the medicine, its dose and the local time', () => {
 
 test('a dose skipped by the spring clock change shows the time it was really due', () => {
   // 00:30 on 24 April 2026 never happens in Cairo, so the dose is due when the clock jumps to 01:00
-  const reminder = { id: 42, reminderTime: new Date('2026-04-23T22:00:00Z') };
-  const payload = pushPayload(reminder, { name: 'Testamol', dosage: '5 mL' }, CAIRO);
+  const reminder = { reminderId: 42, reminderTime: new Date('2026-04-23T22:00:00Z') };
+  const payload = pushPayload(reminder, { name: 'Testamol', dosage: '5 mL' });
   expect(payload.body).toBe('5 mL due at 01:00');
 });
 
@@ -57,7 +61,7 @@ test("UC6 a daily dose is missed once the next day's dose is due, not before", (
 
 test('UC6 a dose on chosen days waits for the next chosen day', () => {
   // Monday 4 March 2024; 1 is Monday and 4 is Thursday
-  const schedule = makeSchedule({ frequency: 'SPECIFIC_DAYS', daysOfWeek: [1, 4] });
+  const schedule = makeSchedule({ frequency: '1,4' });
   expect(missedAt(schedule, '2024-03-04T06:00:00Z', '2024-03-06T12:00:00Z')).toBe(false);
   expect(missedAt(schedule, '2024-03-04T06:00:00Z', '2024-03-07T06:00:00Z')).toBe(true);
 });
@@ -122,4 +126,52 @@ test('FR10 on the autumn clock change a save counts from its own moment', () => 
   const savedAfter = makeSchedule({ time: '23:30', updatedAt: new Date('2026-10-29T20:45:00Z') });
   expect(dosesAt(savedAfter, '2026-10-29T21:45:00Z')).toEqual([]);
   expect(dosesAt(savedAfter, '2026-10-30T21:30:00Z')).toEqual(['2026-10-30T21:30:00.000Z']);
+});
+
+test('Figure 5 the tick makes the doses due since the last save and the next one to come', () => {
+  // Saved at 02:00 in Cairo on 4 March
+  const schedule = makeSchedule({ updatedAt: new Date('2024-03-04T00:00:00Z') });
+
+  // 09:00 in Cairo on 4 March: the 08:00 dose is due and 5 March's waits
+  expect(rowsAt(schedule, '2024-03-04T07:00:00Z')).toEqual([
+    '2024-03-04T06:00:00.000Z',
+    '2024-03-05T06:00:00.000Z',
+  ]);
+
+  // Before the dose only the waiting reminder is made
+  expect(rowsAt(schedule, '2024-03-04T05:00:00Z')).toEqual(['2024-03-04T06:00:00.000Z']);
+
+  // An ended schedule has no next dose
+  const ended = { ...schedule, endDate: new Date('2024-03-04') };
+  expect(rowsAt(ended, '2024-03-04T07:00:00Z')).toEqual(['2024-03-04T06:00:00.000Z']);
+});
+
+test('the waiting reminder never falls before the last save', () => {
+  // Saved at 14:00 on 4 March with a 09:00 time; a tick that reads an earlier clock still waits
+  const schedule = makeSchedule({ time: '09:00', updatedAt: new Date('2024-03-04T12:00:00Z') });
+  expect(rowsAt(schedule, '2024-03-04T06:00:00Z')).toEqual(['2024-03-05T07:00:00.000Z']);
+  expect(rowsAt(schedule, '2024-03-04T12:01:00Z')).toEqual(['2024-03-05T07:00:00.000Z']);
+});
+
+test('a schedule that starts later already has its waiting reminder', () => {
+  const later = makeSchedule({ startDate: new Date('2024-06-01') });
+  expect(rowsAt(later, '2024-03-04T07:00:00Z')).toEqual(['2024-06-01T05:00:00.000Z']);
+});
+
+test('a reminder at an old dose time is outdated, one at a dose time or before the save is not', () => {
+  // Changed at 10:00 on 2 April from 08:00 to 21:30, so 21:30 in Cairo is 19:30 UTC
+  const schedule = makeSchedule({
+    time: '21:30',
+    updatedAt: new Date('2024-04-02T08:00:00Z'),
+  });
+  const outdated = (instant) => isOutdated(schedule, new Date(instant));
+
+  expect(outdated('2024-04-03T06:00:00Z')).toBe(true);
+  expect(outdated('2024-04-03T19:30:00Z')).toBe(false);
+  // The 08:00 dose before the change stays, so it can still be answered or missed
+  expect(outdated('2024-04-02T06:00:00Z')).toBe(false);
+
+  // After the end date no time is a dose time
+  const ended = { ...schedule, endDate: new Date('2024-04-03') };
+  expect(isOutdated(ended, new Date('2024-04-04T19:30:00Z'))).toBe(true);
 });

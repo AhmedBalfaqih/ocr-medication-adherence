@@ -1,9 +1,22 @@
 // FR9 FR10 Dose times in the patient's zone, with Temporal from temporal-polyfill (server only)
-// Never the global: Vercel's Node 26 has none, and tests must run the same code (design change 54)
+// Never the global: Vercel's Node 26 has none, and tests must run the same code (design change 21)
 import { Temporal } from 'temporal-polyfill/implementation';
+
+// Every account is in Cairo, which has a summer clock change
+export const TIME_ZONE = 'Africa/Cairo';
 
 // The search starts a day early, and a weekly dose that just passed is due again 7 days on
 const SEARCH_DAYS = 9;
+
+// A Time column is read and written as a Date on 1 January 1970, in UTC
+export function timeValue(text) {
+  return new Date(`1970-01-01T${text}:00.000Z`);
+}
+
+// The stored Date back as "HH:mm"
+export function timeText(value) {
+  return value.toISOString().slice(11, 16);
+}
 
 // A @db.Date column comes back as UTC midnight of the local calendar date
 function toPlainDate(date) {
@@ -29,10 +42,12 @@ function isAfterEnd(schedule, date) {
   return Temporal.PlainDate.compare(date, toPlainDate(schedule.endDate)) > 0;
 }
 
+// "DAILY", or the chosen day numbers such as "1,3"
 function isScheduledDay(schedule, date) {
   if (schedule.frequency === 'DAILY') return true;
+  const days = schedule.frequency.split(',').map(Number);
   // Temporal counts Monday as 1 and Sunday as 7; a schedule counts Sunday as 0
-  return schedule.daysOfWeek.includes(date.dayOfWeek % 7);
+  return days.includes(date.dayOfWeek % 7);
 }
 
 // One local date and "HH:mm" time in the zone, as a UTC Date

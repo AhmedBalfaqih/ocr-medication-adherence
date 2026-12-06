@@ -4,22 +4,26 @@ import { readSession } from '@/lib/session';
 
 // Never includes passwordHash
 const PUBLIC_FIELDS = {
-  id: true,
+  userId: true,
   name: true,
   email: true,
   role: true,
   status: true,
-  timezone: true,
 };
 
 // Loads the user on every request, so a suspension works at once (FR14)
 export async function requireUser(request) {
   const token = request.cookies.get('session')?.value;
   if (!token) throw new HttpError(401, 'UNAUTHORIZED', 'Please log in.');
-  const session = await readSession(token).catch(() => null);
-  if (!session) throw new HttpError(401, 'UNAUTHORIZED', 'Please log in.');
+  let session;
+  try {
+    session = await readSession(token);
+  } catch {
+    // A forged, expired or broken token is the same as no session
+    throw new HttpError(401, 'UNAUTHORIZED', 'Please log in.');
+  }
   const user = await prisma.user.findUnique({
-    where: { id: session.userId },
+    where: { userId: session.userId },
     select: PUBLIC_FIELDS,
   });
   if (!user || user.status !== 'ACTIVE') throw new HttpError(401, 'UNAUTHORIZED', 'Please log in.');

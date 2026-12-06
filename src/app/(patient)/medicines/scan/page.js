@@ -8,13 +8,14 @@ import { Button } from '@/components/ui/button';
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress';
 import { CameraCapture } from '@/features/ocr/camera-capture';
 import { ImageUpload } from '@/features/ocr/image-upload';
+import { loadMedicineNames } from '@/features/ocr/medicine-names';
+import { extractText } from '@/features/ocr/ocr-scan';
 import { parseLabel } from '@/features/ocr/parse-label';
-import { recognizeLabel } from '@/features/ocr/recognize-label';
 import { ScanReview } from '@/features/ocr/scan-review';
 import { api } from '@/lib/api';
+import { extractedText } from '@/lib/schemas/medicine';
 
 const EMPTY_MEDICINE = { name: '', dosage: '', notes: '' };
-const NO_CHECKS = { name: false, dosage: false };
 const LABEL_NOT_READ =
   "We couldn't read this label clearly. Try again with more light, or type the details.";
 
@@ -30,11 +31,12 @@ const HEADINGS = {
 export default function ScanLabelPage() {
   const router = useRouter();
   const [step, setStep] = useState('choose');
-  const [image, setImage] = useState(null);
+  // The color copy of the last photo, shown beside the form
+  const [photo, setPhoto] = useState(null);
   const [progress, setProgress] = useState(0);
-  const [ocrScanId, setOcrScanId] = useState(null);
+  // The reading that filled the form: its text and its photo go together on Confirm and save
+  const [scan, setScan] = useState(null);
   const [formValues, setFormValues] = useState(EMPTY_MEDICINE);
-  const [checkFields, setCheckFields] = useState(NO_CHECKS);
   const [formKey, setFormKey] = useState(0);
   const [message, setMessage] = useState('');
   const [saved, setSaved] = useState(false);
@@ -61,22 +63,26 @@ export default function ScanLabelPage() {
     setStep('manual');
   }
 
-  // FR7 Read the photo in the browser; only the text is sent to the server (CIR3)
-  async function readLabel(picture) {
-    setImage(picture);
+  // The reader reports a part from 0 to 1, and the bar shows a percent
+  function showProgress(part) {
+    setProgress(Math.round(part * 100));
+  }
+
+  // FR7 Read the photo in the browser; nothing goes to the server before Confirm and save (CIR5)
+  async function readLabel(grayImage, colorPhoto) {
+    setPhoto(colorPhoto);
     setMessage('');
     setProgress(0);
     setStep('reading');
+    // The name list loads while the photo is read; without it the plain rules fill the form
+    const namesLoading = loadMedicineNames();
 
     let text;
-    let reading;
     try {
-      const data = await recognizeLabel(picture, (part) => setProgress(Math.round(part * 100)));
-      text = data.text.trim();
-      reading = parseLabel(data);
-    } catch (error) {
+      const readText = await extractText(grayImage, showProgress);
+      text = readText.trim();
+    } catch {
       // Missing OCR files or a worker crash land here
-      if (process.env.NODE_ENV === 'development') console.error(error);
       showManualEntry(LABEL_NOT_READ);
       return;
     }
@@ -84,44 +90,48 @@ export default function ScanLabelPage() {
       showManualEntry(LABEL_NOT_READ);
       return;
     }
-
-    let scan;
-    try {
-      scan = await api('/ocr-scans', { method: 'POST', body: { extractedText: text } });
-    } catch (scanError) {
-      showManualEntry(scanError.message);
+    // UC4 The server's own rule, so a text it would refuse fails the scan here
+    const textCheck = extractedText.safeParse(text);
+    if (!textCheck.success) {
+      showManualEntry(textCheck.error.issues[0].message);
       return;
     }
 
-    setOcrScanId(scan.id);
-    setFormValues({ name: reading.name, dosage: reading.dosage, notes: reading.notes });
-    setCheckFields(reading.check);
+    const names = await namesLoading;
+    const reading = parseLabel(text, names);
+    setScan({ extractedText: text, photo: colorPhoto });
+    setFormValues(reading);
     // A new reading starts the form again with the new details
     setFormKey((key) => key + 1);
     setStep('review');
   }
 
-  // FR8 CIR5 The press on Confirm and save is the confirmation the server asks for
+  // FR8 CIR5 §3.10.4 The press on Confirm and save sends the details, the text and the photo
   async function confirmScannedMedicine(values) {
-    const medicine = await api('/medicines', {
+    await api('/medicines', {
       method: 'POST',
-      body: { ...values, source: 'OCR', ocrScanId, confirmed: true },
+      body: {
+        ...values,
+        confirmed: true,
+        scan: { extractedText: scan.extractedText, photo: scan.photo },
+      },
     });
+    // The button stays off while the list loads, so a second press saves nothing
     setSaved(true);
-    router.replace(`/medicines/${medicine.id}`);
+    // UC3 the new medicine shows in the patient's list
+    router.replace('/medicines');
   }
 
   // FR5 No scan filled the form, so the patient typed every detail
   async function saveTypedMedicine(values) {
-    const medicine = await api('/medicines', {
-      method: 'POST',
-      body: { ...values, source: 'MANUAL' },
-    });
+    await api('/medicines', { method: 'POST', body: values });
     setSaved(true);
-    router.replace(`/medicines/${medicine.id}`);
+    router.replace('/medicines');
   }
 
   const showForm = step === 'review' || step === 'manual';
+  // After a scan, the photo shown is the one saved with its details, even if a later scan failed
+  const reviewPhoto = scan ? scan.photo : photo;
 
   return (
     <div className="flex flex-col gap-6">
@@ -136,7 +146,9 @@ export default function ScanLabelPage() {
       {step === 'choose' && (
         <>
           <p>
-            Take a clear photo of the label. You will check the details before anything is saved.
+            Take a clear photo of the box, not the strip of tablets, on the side with English
+            writing. You will check the details before anything is saved. When you confirm them, a
+            smaller copy of the photo is kept with the medicine.
           </p>
           <div className="flex flex-col gap-3">
             <Button size="lg" onClick={openCamera}>
@@ -169,12 +181,11 @@ export default function ScanLabelPage() {
         {/* CIR5 details that came from a scan are only ever saved through Confirm and save */}
         <ScanReview
           key={formKey}
-          image={image}
+          photo={reviewPhoto}
           defaultValues={formValues}
-          checkFields={checkFields}
-          manual={ocrScanId === null}
+          manual={scan === null}
           saved={saved}
-          onSave={ocrScanId === null ? saveTypedMedicine : confirmScannedMedicine}
+          onSave={scan === null ? saveTypedMedicine : confirmScannedMedicine}
           onScanAgain={backToStart}
           onTypeInstead={step === 'review' ? typeInstead : null}
         />

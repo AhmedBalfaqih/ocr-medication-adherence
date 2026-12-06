@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import bcrypt from 'bcrypt';
 import { afterAll, expect, test } from 'vitest';
 import { GET as dashboardRoute } from '@/app/api/dashboard/route';
 import { prisma } from '@/lib/prisma';
 import {
+  createDoseLog,
   createMedicine,
   createPatient,
   createReminder,
@@ -12,7 +15,7 @@ import {
 
 const MORNING = { name: 'Morning Tablet', dosage: '250 mg' };
 const NIGHT = { name: 'Night Syrup', dosage: '5 mL' };
-const NO_TOTALS = { taken: 0, missed: 0, skipped: 0, rate: null };
+const NO_TOTALS = { totalTaken: 0, totalMissed: 0, totalSkipped: 0, adherenceRate: null };
 
 const UNAUTHORIZED = { error: { code: 'UNAUTHORIZED', message: 'Please log in.' } };
 const FORBIDDEN = { error: { code: 'FORBIDDEN', message: 'You cannot do that.' } };
@@ -33,8 +36,8 @@ async function loggedInPatient() {
 
 // A medicine with one daily schedule; each test adds the logs it needs
 async function scheduleFor(userId, medicine) {
-  const { id } = await createMedicine(userId, medicine);
-  return createSchedule(id, { startDate: new Date('2026-01-01') });
+  const { medicineId } = await createMedicine(userId, medicine);
+  return createSchedule(medicineId, { startDate: new Date('2026-01-01') });
 }
 
 // An answered dose, written straight to the database as the answer route would
@@ -44,19 +47,17 @@ async function loggedDose(scheduleId, status, date, time = '08:00') {
     reminderTime: new Date(`${date}T${time}:00.000Z`),
     status: 'RESOLVED',
   });
-  return prisma.doseLog.create({
-    data: { scheduleId, reminderId: reminder.id, status, date: new Date(date), time },
-  });
+  return createDoseLog(reminder, status, date, time);
 }
 
 // What the history should hold for one log
-function shown(log, medicine, date) {
+function shown(log, medicine, date, time) {
   return {
-    id: log.id,
+    logId: log.logId,
     medicineName: medicine.name,
     dosage: medicine.dosage,
     date,
-    time: log.time,
+    time,
     status: log.status,
   };
 }
@@ -71,7 +72,7 @@ test('a new patient gets zero totals, no rate, no history and no medicines (UC7)
 
 test('a medicine with no answers yet counts, while the rate stays empty', async () => {
   const { user, cookie } = await loggedInPatient();
-  await scheduleFor(user.id, MORNING);
+  await scheduleFor(user.userId, MORNING);
 
   const response = await openDashboard(cookie);
   expect(response.status).toBe(200);
@@ -80,43 +81,43 @@ test('a medicine with no answers yet counts, while the rate stays empty', async 
 
 test('the dashboard shows only my totals, my history newest first and my medicines', async () => {
   const { user, cookie } = await loggedInPatient();
-  const morning = await scheduleFor(user.id, MORNING);
-  const night = await scheduleFor(user.id, NIGHT);
+  const morning = await scheduleFor(user.userId, MORNING);
+  const night = await scheduleFor(user.userId, NIGHT);
   // A medicine with no dose times still counts
-  await createMedicine(user.id, { name: 'Spare Cream', dosage: '1 tube' });
-  const first = await loggedDose(morning.id, 'TAKEN', '2026-03-10', '08:00');
-  const second = await loggedDose(night.id, 'MISSED', '2026-03-10', '21:00');
-  const third = await loggedDose(morning.id, 'SKIPPED', '2026-03-11', '08:00');
-  const fourth = await loggedDose(night.id, 'TAKEN', '2026-03-09', '21:00');
-  const fifth = await loggedDose(morning.id, 'TAKEN', '2026-03-12', '08:00');
+  await createMedicine(user.userId, { name: 'Spare Cream', dosage: '1 tube' });
+  const first = await loggedDose(morning.scheduleId, 'TAKEN', '2026-03-10', '08:00');
+  const second = await loggedDose(night.scheduleId, 'MISSED', '2026-03-10', '21:00');
+  const third = await loggedDose(morning.scheduleId, 'SKIPPED', '2026-03-11', '08:00');
+  const fourth = await loggedDose(night.scheduleId, 'TAKEN', '2026-03-09', '21:00');
+  const fifth = await loggedDose(morning.scheduleId, 'TAKEN', '2026-03-12', '08:00');
 
   const other = await loggedInPatient();
   const otherMedicine = { name: 'Other Tablet', dosage: '10 mg' };
-  const otherSchedule = await scheduleFor(other.user.id, otherMedicine);
+  const otherSchedule = await scheduleFor(other.user.userId, otherMedicine);
   // Newer than mine, so a leak would sit at the top of my history
-  const otherFirst = await loggedDose(otherSchedule.id, 'TAKEN', '2026-03-13', '08:00');
-  const otherSecond = await loggedDose(otherSchedule.id, 'TAKEN', '2026-03-13', '21:00');
+  const otherFirst = await loggedDose(otherSchedule.scheduleId, 'TAKEN', '2026-03-13', '08:00');
+  const otherSecond = await loggedDose(otherSchedule.scheduleId, 'TAKEN', '2026-03-13', '21:00');
 
   const response = await openDashboard(cookie);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
-    totals: { taken: 3, missed: 1, skipped: 1, rate: 60 },
+    totals: { totalTaken: 3, totalMissed: 1, totalSkipped: 1, adherenceRate: 60 },
     history: [
-      shown(fifth, MORNING, '2026-03-12'),
-      shown(third, MORNING, '2026-03-11'),
-      shown(second, NIGHT, '2026-03-10'),
-      shown(first, MORNING, '2026-03-10'),
-      shown(fourth, NIGHT, '2026-03-09'),
+      shown(fifth, MORNING, '2026-03-12', '08:00'),
+      shown(third, MORNING, '2026-03-11', '08:00'),
+      shown(second, NIGHT, '2026-03-10', '21:00'),
+      shown(first, MORNING, '2026-03-10', '08:00'),
+      shown(fourth, NIGHT, '2026-03-09', '21:00'),
     ],
     medicineCount: 3,
   });
 
   const otherResponse = await openDashboard(other.cookie);
   expect(await otherResponse.json()).toEqual({
-    totals: { taken: 2, missed: 0, skipped: 0, rate: 100 },
+    totals: { totalTaken: 2, totalMissed: 0, totalSkipped: 0, adherenceRate: 100 },
     history: [
-      shown(otherSecond, otherMedicine, '2026-03-13'),
-      shown(otherFirst, otherMedicine, '2026-03-13'),
+      shown(otherSecond, otherMedicine, '2026-03-13', '21:00'),
+      shown(otherFirst, otherMedicine, '2026-03-13', '08:00'),
     ],
     medicineCount: 1,
   });
@@ -124,26 +125,52 @@ test('the dashboard shows only my totals, my history newest first and my medicin
 
 test('the history stops at the newest 30 logs, while the totals count every log', async () => {
   const { user, cookie } = await loggedInPatient();
-  const schedule = await scheduleFor(user.id, MORNING);
+  const schedule = await scheduleFor(user.userId, MORNING);
   // 32 days in a row, from 1 January to 1 February 2026
   const days = Array.from({ length: 32 }, (_, index) =>
     new Date(Date.UTC(2026, 0, 1 + index)).toISOString().slice(0, 10),
   );
-  const logs = await Promise.all(days.map((day) => loggedDose(schedule.id, 'TAKEN', day)));
+  const logs = await Promise.all(days.map((day) => loggedDose(schedule.scheduleId, 'TAKEN', day)));
 
   const response = await openDashboard(cookie);
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body.totals).toEqual({ taken: 32, missed: 0, skipped: 0, rate: 100 });
+  expect(body.totals).toEqual({
+    totalTaken: 32,
+    totalMissed: 0,
+    totalSkipped: 0,
+    adherenceRate: 100,
+  });
   expect(body.history).toHaveLength(30);
   expect(body.history[0].date).toBe('2026-02-01');
   expect(body.history[29].date).toBe('2026-01-03');
-  expect(body.history.map((row) => row.id)).toEqual(
+  expect(body.history.map((row) => row.logId)).toEqual(
     logs
       .toReversed()
       .slice(0, 30)
-      .map((log) => log.id),
+      .map((log) => log.logId),
   );
+});
+
+test('Figure 5 a patient account with no Patient row has no dashboard to view', async () => {
+  // Made by hand, as register() and the seed always make the Patient row
+  const email = `no-patient-row-${randomUUID()}@example.com`;
+  const password = 'test-password-123';
+  await prisma.user.create({
+    data: {
+      name: 'Test Patient',
+      email,
+      passwordHash: await bcrypt.hash(password, 4),
+      role: 'PATIENT',
+    },
+  });
+  const cookie = await loginAs(email, password);
+
+  const response = await openDashboard(cookie);
+  expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({
+    error: { code: 'NOT_FOUND', message: 'We could not find your patient details.' },
+  });
 });
 
 test('the dashboard needs a session', async () => {

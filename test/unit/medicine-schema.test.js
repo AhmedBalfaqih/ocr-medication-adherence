@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { medicineInput } from '@/lib/schemas/medicine';
+import { medicineCreateInput, medicineInput } from '@/lib/schemas/medicine';
 
 const NAME_MISSING = 'Please enter the medicine name.';
 const DOSE_MISSING = 'Please enter the dose, for example 500 mg.';
@@ -14,22 +14,74 @@ test('a medicine is trimmed and unknown fields are left out', () => {
     dosage: ' 500 mg ',
     notes: '  After food  ',
     userId: 7,
-    ocrScanId: 3,
+    medicineId: 3,
     confirmed: true,
   });
   expect(result.success).toBe(true);
   expect(result.data).toEqual({ name: 'Paracetamol', dosage: '500 mg', notes: 'After food' });
 });
 
-test('a medicine from a scanned label is refused, even with a confirm flag', () => {
-  const base = { name: 'Paracetamol', dosage: '500 mg' };
-  for (const extra of [{ source: 'OCR' }, { source: 'OCR', ocrScanId: 3, confirmed: true }]) {
-    const result = medicineInput.safeParse({ ...base, ...extra });
-    expect(result.success).toBe(false);
-    expect(firstMessage(result)).toBe('Please confirm the scanned details before saving.');
-  }
+test('open point B an edit keeps only the name, dose and notes, never a dose time or a scan', () => {
+  const result = medicineInput.safeParse({
+    name: 'Paracetamol',
+    dosage: '500 mg',
+    frequency: '1,3',
+    time: '21:00',
+    confirmed: true,
+    scan: { extractedText: 'PARACETAMOL', photo: '/9j/AAAA' },
+  });
+  expect(result.success).toBe(true);
+  expect(result.data).toEqual({ name: 'Paracetamol', dosage: '500 mg' });
+});
 
-  expect(medicineInput.safeParse({ ...base, source: 'MANUAL' }).success).toBe(true);
+test('UIR2 a new medicine also needs How often and Time, kept in their stored form', () => {
+  const result = medicineCreateInput.safeParse({
+    name: ' Paracetamol ',
+    dosage: '500 mg',
+    notes: '',
+    frequency: '3,1',
+    time: '08:00',
+    userId: 7,
+  });
+  expect(result.success).toBe(true);
+  expect(result.data).toEqual({
+    name: 'Paracetamol',
+    dosage: '500 mg',
+    notes: '',
+    frequency: '1,3',
+    time: '08:00',
+  });
+
+  const daily = medicineCreateInput.safeParse({
+    name: 'Paracetamol',
+    dosage: '500 mg',
+    frequency: 'DAILY',
+    time: '23:59',
+  });
+  expect(daily.data).toMatchObject({ frequency: 'DAILY', time: '23:59' });
+});
+
+test('UIR2 the form order decides the first message: name, dose, how often, then time', () => {
+  const messages = (body) => {
+    const result = medicineCreateInput.safeParse(body);
+    expect(result.success).toBe(false);
+    return firstMessage(result);
+  };
+  expect(messages({})).toBe(NAME_MISSING);
+  expect(messages({ name: 'Paracetamol' })).toBe(DOSE_MISSING);
+  expect(messages({ name: 'Paracetamol', dosage: '500 mg' })).toBe('Please choose how often.');
+  expect(messages({ name: 'Paracetamol', dosage: '500 mg', frequency: '' })).toBe(
+    'Please choose at least one day.',
+  );
+  expect(messages({ name: 'Paracetamol', dosage: '500 mg', frequency: 'DAILY' })).toBe(
+    'Please choose a time.',
+  );
+  expect(
+    messages({ name: 'Paracetamol', dosage: '500 mg', frequency: 'DAILY', time: '8:00' }),
+  ).toBe('Please choose a time.');
+  expect(messages({ name: 'Paracetamol', dosage: '500 mg', frequency: '9', time: '08:00' })).toBe(
+    'Please choose every day, or days from Sunday to Saturday.',
+  );
 });
 
 test('notes are optional and may be blank', () => {

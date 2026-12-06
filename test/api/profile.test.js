@@ -19,6 +19,12 @@ async function loggedInPatient() {
   return { ...patient, cookie };
 }
 
+// The screen reads /auth/me again after a save
+async function readProfile(cookie) {
+  const response = await me(makeRequest('/api/auth/me', { cookie }));
+  return response.json();
+}
+
 test('a patient updates their own name, date of birth and conditions', async () => {
   const { user, email, cookie } = await loggedInPatient();
 
@@ -26,23 +32,29 @@ test('a patient updates their own name, date of birth and conditions', async () 
     { name: 'Updated Name', dateOfBirth: '1950-03-14', conditions: 'High blood pressure' },
     cookie,
   );
-  expect(response.status).toBe(200);
-  const text = await response.text();
-  expect(text).not.toContain('passwordHash');
-  const expected = {
-    id: user.id,
+  expect(response.status).toBe(204);
+  expect(await response.text()).toBe('');
+
+  expect(await readProfile(cookie)).toEqual({
+    userId: user.userId,
     name: 'Updated Name',
     email,
     role: 'PATIENT',
     status: 'ACTIVE',
-    timezone: 'Africa/Cairo',
     dateOfBirth: '1950-03-14T00:00:00.000Z',
     conditions: 'High blood pressure',
-  };
-  expect(JSON.parse(text)).toEqual(expected);
+    today: expect.any(String),
+  });
 
-  const meResponse = await me(makeRequest('/api/auth/me', { cookie }));
-  expect(await meResponse.json()).toEqual({ ...expected, today: expect.any(String) });
+  // The name is on User, the health details on Patient
+  const stored = await prisma.user.findUnique({
+    where: { userId: user.userId },
+    select: { name: true, patient: { select: { dateOfBirth: true, conditions: true } } },
+  });
+  expect(stored).toEqual({
+    name: 'Updated Name',
+    patient: { dateOfBirth: new Date('1950-03-14'), conditions: 'High blood pressure' },
+  });
 });
 
 test('a blank field clears the value and a missing field stays as it is', async () => {
@@ -53,7 +65,8 @@ test('a blank field clears the value and a missing field stays as it is', async 
   );
 
   const nameOnly = await updateProfile({ name: 'New Name' }, cookie);
-  expect(await nameOnly.json()).toMatchObject({
+  expect(nameOnly.status).toBe(204);
+  expect(await readProfile(cookie)).toMatchObject({
     name: 'New Name',
     dateOfBirth: '1950-03-14T00:00:00.000Z',
     conditions: 'Asthma',
@@ -63,7 +76,8 @@ test('a blank field clears the value and a missing field stays as it is', async 
     { name: 'New Name', dateOfBirth: '', conditions: '' },
     cookie,
   );
-  expect(await cleared.json()).toMatchObject({ dateOfBirth: null, conditions: null });
+  expect(cleared.status).toBe(204);
+  expect(await readProfile(cookie)).toMatchObject({ dateOfBirth: null, conditions: null });
 });
 
 test('a patient can only change their own profile', async () => {
@@ -73,29 +87,33 @@ test('a patient can only change their own profile', async () => {
   const response = await updateProfile(
     {
       name: 'Changed Name',
-      id: patientB.user.id,
+      userId: patientB.user.userId,
       email: patientB.email,
       role: 'ADMIN',
       status: 'SUSPENDED',
-      timezone: 'Europe/London',
+      conditions: 'Asthma',
     },
     patientA.cookie,
   );
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
-    id: patientA.user.id,
+  expect(response.status).toBe(204);
+  expect(await readProfile(patientA.cookie)).toMatchObject({
+    userId: patientA.user.userId,
     name: 'Changed Name',
     email: patientA.email,
     role: 'PATIENT',
     status: 'ACTIVE',
-    timezone: 'Africa/Cairo',
+    conditions: 'Asthma',
   });
 
   const storedB = await prisma.user.findUnique({
-    where: { id: patientB.user.id },
-    select: { name: true, email: true },
+    where: { userId: patientB.user.userId },
+    select: { name: true, email: true, patient: { select: { conditions: true } } },
   });
-  expect(storedB).toEqual({ name: 'Test Patient', email: patientB.email });
+  expect(storedB).toEqual({
+    name: 'Test Patient',
+    email: patientB.email,
+    patient: { conditions: null },
+  });
 });
 
 test('an admin gets 403 on the profile route', async () => {
@@ -146,7 +164,10 @@ test('a profile update from another origin gets 403 and changes nothing', async 
     error: { code: 'BAD_ORIGIN', message: 'Request origin not allowed.' },
   });
 
-  const stored = await prisma.user.findUnique({ where: { id: user.id }, select: { name: true } });
+  const stored = await prisma.user.findUnique({
+    where: { userId: user.userId },
+    select: { name: true },
+  });
   expect(stored.name).toBe('Test Patient');
 });
 

@@ -12,14 +12,19 @@ export function RecentDoses({ history, today }) {
       {history.length > 0 && (
         <ul className="flex flex-col gap-3">
           {history.map((dose) => (
-            <li key={dose.id} className="flex flex-col gap-1 rounded-xl border border-border p-4">
+            <li
+              key={dose.logId}
+              className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4"
+            >
               <p className="text-2xl font-bold wrap-break-word">{dose.medicineName}</p>
               <p className="text-xl wrap-break-word">{dose.dosage}</p>
               <p className="text-lg">
                 {describeDoseDay(dose.date, today)} at {dose.time}
               </p>
               {/* Status as an icon plus a word, never color alone */}
-              <p className="flex items-center gap-2 text-lg capitalize">
+              <p
+                className={`flex items-center gap-2 self-start rounded-lg px-2 text-lg capitalize ${ANSWERS[dose.status].colors}`}
+              >
                 <HugeiconsIcon
                   icon={ANSWERS[dose.status].icon}
                   aria-hidden="true"

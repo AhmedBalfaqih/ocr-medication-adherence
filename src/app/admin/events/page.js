@@ -4,39 +4,39 @@ import { useEffect, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon } from '@hugeicons/core-free-icons';
 import { Button } from '@/components/ui/button';
-import { useUser } from '@/components/require-user';
 import { EventList } from '@/features/admin/event-list';
 import { api } from '@/lib/api';
 
-// FR15 Monitor system activity: the newest system events
+// FR15 Monitor system activity: the newest system events, each one handled or not
 export default function AdminEventsPage() {
-  const user = useUser();
   const [events, setEvents] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadCount, setLoadCount] = useState(0);
 
-  // Loads again each time loadCount goes up; a slower older load is ignored
+  // Loads again each time Try again adds one to loadCount
   useEffect(() => {
-    let ignore = false;
     async function load() {
       try {
         const data = await api('/admin/events');
-        if (ignore) return;
         setEvents(data);
         setLoadFailed(false);
       } catch {
-        if (!ignore) setLoadFailed(true);
+        setLoadFailed(true);
       }
     }
     load();
-    return () => {
-      ignore = true;
-    };
   }, [loadCount]);
 
   function handleTryAgain() {
     setLoadFailed(false);
     setLoadCount((count) => count + 1);
+  }
+
+  // The API answers 204, so only this event changes on screen
+  function handleHandled(eventId) {
+    setEvents((current) =>
+      current.map((event) => (event.eventId === eventId ? { ...event, handled: true } : event)),
+    );
   }
 
   return (
@@ -46,7 +46,7 @@ export default function AdminEventsPage() {
         <p>This list shows the 50 newest events.</p>
       </div>
       {loadFailed && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
           <p role="alert" className="flex items-center gap-2">
             <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" className="shrink-0" />
             We could not load the events. Please try again.
@@ -58,7 +58,7 @@ export default function AdminEventsPage() {
       )}
       {!events && !loadFailed && <p>Loading the events…</p>}
       {events && events.length === 0 && <p>No events yet.</p>}
-      {events && events.length > 0 && <EventList events={events} timeZone={user.timezone} />}
+      {events && events.length > 0 && <EventList events={events} onHandled={handleHandled} />}
     </div>
   );
 }

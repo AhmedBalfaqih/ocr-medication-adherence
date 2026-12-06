@@ -12,18 +12,23 @@ import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { profileInput } from '@/lib/schemas/auth';
 
+// The form needs text in every field, and an empty profile field is null
+function formValuesFrom(profile) {
+  return {
+    name: profile.name,
+    // The date input needs YYYY-MM-DD, even if a full ISO date arrives
+    dateOfBirth: profile.dateOfBirth ? profile.dateOfBirth.slice(0, 10) : '',
+    conditions: profile.conditions ?? '',
+  };
+}
+
 // FR3 Update the name, date of birth and conditions
 export function ProfileForm({ profile }) {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const form = useForm({
     resolver: zodResolver(profileInput),
-    defaultValues: {
-      name: profile.name,
-      // The API sends a full ISO date; the date input needs YYYY-MM-DD
-      dateOfBirth: profile.dateOfBirth ? profile.dateOfBirth.slice(0, 10) : '',
-      conditions: profile.conditions ?? '',
-    },
+    defaultValues: formValuesFrom(profile),
   });
 
   async function handleSave(values) {
@@ -31,9 +36,16 @@ export function ProfileForm({ profile }) {
     setSaved(false);
     try {
       await api('/auth/profile', { method: 'PATCH', body: values });
-      setSaved(true);
     } catch (saveError) {
       setError(saveError.message);
+      return;
+    }
+    setSaved(true);
+    // Figure 5 updateProfile() answers nothing, so the form shows the profile as now stored
+    try {
+      form.reset(formValuesFrom(await api('/auth/me')));
+    } catch {
+      // The save worked; the form keeps what the patient typed
     }
   }
 

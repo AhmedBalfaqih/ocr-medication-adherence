@@ -23,8 +23,7 @@ export default function NewSchedulePage() {
   useEffect(() => {
     async function load() {
       try {
-        // The id comes from the address bar, so it stays one part of the path
-        setMedicine(await api(`/medicines/${encodeURIComponent(id)}`));
+        setMedicine(await api(`/medicines/${id}`));
       } catch (loadError) {
         if (loadError.status === 404) {
           setNotFound(true);
@@ -41,7 +40,7 @@ export default function NewSchedulePage() {
     await api('/schedules', { method: 'POST', body: values });
     // The button stays off while the medicine loads, so a second press saves nothing
     setSaved(true);
-    router.replace(`/medicines/${medicine.id}`);
+    router.replace(`/medicines/${medicine.medicineId}`);
   }
 
   if (notFound) {
@@ -76,11 +75,10 @@ export default function NewSchedulePage() {
       </h1>
       <ScheduleForm
         defaultValues={{
-          medicineId: medicine.id,
+          medicineId: medicine.medicineId,
           // DR2 the patient picks each time and how often; the form never guesses them
           times: [''],
-          frequency: '',
-          daysOfWeek: [],
+          frequency: null,
           // The server works out today in the patient's zone
           startDate: user.today,
           endDate: '',

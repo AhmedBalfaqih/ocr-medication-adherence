@@ -27,8 +27,7 @@ export default function DosePage() {
   useEffect(() => {
     async function load() {
       try {
-        // The id comes from the address bar, so it stays one part of the path
-        setDose(await api(`/doses/${encodeURIComponent(reminderId)}`));
+        setDose(await api(`/doses/${reminderId}`));
       } catch (loadError) {
         if (loadError.status === 404) {
           setNotFound(true);
@@ -40,10 +39,15 @@ export default function DosePage() {
     load();
   }, [reminderId]);
 
-  // NIR4 The answer and the new totals show at once
-  function handleAnswered(result) {
-    setDose({ ...dose, answer: result.status });
-    setTotals(result.totals);
+  // NIR4 The answer shows at once, then the new totals are read from the dashboard
+  async function handleAnswered(status) {
+    setDose({ ...dose, answer: status });
+    try {
+      const dashboard = await api('/dashboard');
+      setTotals(dashboard.totals);
+    } catch {
+      // The answer is saved either way; the totals still show on the dashboard
+    }
   }
 
   async function handleSnooze() {
@@ -84,9 +88,11 @@ export default function DosePage() {
   if (!dose) return <p>Loading…</p>;
 
   const answer = dose.answer ? ANSWERS[dose.answer] : null;
+  const notAnswered = !dose.answer;
 
+  // A white card, so the pale answer buttons stand out from the light blue page
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-col gap-1">
         <h1 className="font-heading text-3xl font-bold wrap-break-word">{dose.medicineName}</h1>
         <p className="text-2xl wrap-break-word">{dose.dosage}</p>
@@ -109,22 +115,24 @@ export default function DosePage() {
           <dl className="flex flex-wrap gap-6">
             <div>
               <dt>Taken</dt>
-              <dd className="text-3xl font-bold">{totals.taken}</dd>
+              <dd className="text-3xl font-bold">{totals.totalTaken}</dd>
             </div>
             <div>
               <dt>Missed</dt>
-              <dd className="text-3xl font-bold">{totals.missed}</dd>
+              <dd className="text-3xl font-bold">{totals.totalMissed}</dd>
             </div>
             <div>
               <dt>Skipped</dt>
-              <dd className="text-3xl font-bold">{totals.skipped}</dd>
+              <dd className="text-3xl font-bold">{totals.totalSkipped}</dd>
             </div>
           </dl>
-          {totals.rate !== null && <p>You have taken {totals.rate}% of your doses so far.</p>}
+          {totals.adherenceRate !== null && (
+            <p>You have taken {totals.adherenceRate}% of your doses so far.</p>
+          )}
         </section>
       )}
 
-      {!dose.answer && (
+      {notAnswered && (
         <div className="flex flex-col gap-3">
           <p className="text-lg">Did you take this dose?</p>
           <DoseActions reminderId={dose.reminderId} onAnswered={handleAnswered} />
@@ -139,7 +147,7 @@ export default function DosePage() {
         </div>
       )}
 
-      {!dose.answer && !snoozed && (
+      {notAnswered && !snoozed && (
         <Button
           variant="secondary"
           size="lg"
@@ -151,13 +159,13 @@ export default function DosePage() {
           Remind me in 10 minutes
         </Button>
       )}
-      {!dose.answer && snoozed && (
+      {notAnswered && snoozed && (
         <p role="status" className="flex items-center gap-2 text-lg">
           <HugeiconsIcon icon={CheckmarkCircle02Icon} aria-hidden="true" className="shrink-0" />
           We will remind you again in 10 minutes.
         </p>
       )}
-      {!dose.answer && snoozeError && (
+      {notAnswered && snoozeError && (
         <p role="alert" className="flex items-center gap-2 text-base">
           <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" className="shrink-0" />
           {snoozeError}

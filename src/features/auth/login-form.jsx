@@ -24,8 +24,9 @@ export function LoginForm() {
   async function handleLogin(values) {
     setError('');
     try {
-      const user = await api('/auth/login', { method: 'POST', body: values });
-      router.replace(user.role === 'ADMIN' ? '/admin' : '/dashboard');
+      await api('/auth/login', { method: 'POST', body: values });
+      // Figure 5 login() answers only yes or no; the guard sends an admin on to /admin
+      router.replace('/dashboard');
     } catch (loginError) {
       setError(loginError.message);
     }

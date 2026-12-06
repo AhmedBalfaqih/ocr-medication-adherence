@@ -9,78 +9,57 @@ datasource db {
   provider = "postgresql"
 }
 
-enum Role {
-  PATIENT
-  ADMIN
-}
-
-enum AccountStatus {
-  ACTIVE
-  SUSPENDED
-}
-
-enum Frequency {
-  DAILY
-  SPECIFIC_DAYS
-}
-
-enum ReminderStatus {
-  PENDING
-  SENT
-  RESOLVED
-}
-
-enum DoseStatus {
-  TAKEN
-  MISSED
-  SKIPPED
-}
-
-enum MedicineSource {
-  MANUAL
-  OCR
-}
+// Figure 5 classes, with the key names and types the class diagram gives
 
 model User {
-  id                Int                @id @default(autoincrement())
+  userId            Int                @id @default(autoincrement())
   name              String
   email             String             @unique
   passwordHash      String
-  role              Role               @default(PATIENT)
-  status            AccountStatus      @default(ACTIVE)
-  timezone          String             @default("Africa/Cairo")
-  dateOfBirth       DateTime?          @db.Date
-  conditions        String?
-  createdAt         DateTime           @default(now())
+  role              String             @default("PATIENT") // PATIENT or ADMIN
+  status            String             @default("ACTIVE") // ACTIVE or SUSPENDED (FR14)
+  patient           Patient?
+  administrator     Administrator?
   medicines         Medicine[]
   ocrScans          OCRScan[]
   pushSubscriptions PushSubscription[]
   events            SystemEvent[]
 }
 
+model Patient {
+  patientId   Int       @id @default(autoincrement())
+  userId      Int       @unique
+  user        User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  dateOfBirth DateTime? @db.Date
+  conditions  String?
+}
+
+model Administrator {
+  adminId     Int    @id @default(autoincrement())
+  userId      Int    @unique
+  user        User   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  accessLevel String @default("full")
+}
+
 model Medicine {
-  id        Int            @id @default(autoincrement())
-  userId    Int
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name      String
-  dosage    String
-  notes     String?
-  source    MedicineSource @default(MANUAL)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
-  schedules Schedule[]
-  ocrScans  OCRScan[]
+  medicineId Int        @id @default(autoincrement())
+  userId     Int
+  user       User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  name       String
+  dosage     String
+  notes      String?
+  schedules  Schedule[]
+  ocrScans   OCRScan[]
 
   @@index([userId])
 }
 
 model Schedule {
-  id         Int        @id @default(autoincrement())
+  scheduleId Int        @id @default(autoincrement())
   medicineId Int
-  medicine   Medicine   @relation(fields: [medicineId], references: [id], onDelete: Cascade)
-  time       String     // "HH:mm" wall clock in the user's timezone
-  frequency  Frequency  @default(DAILY)
-  daysOfWeek Int[]      @default([]) // 0 (Sunday) to 6; used when frequency = SPECIFIC_DAYS
+  medicine   Medicine   @relation(fields: [medicineId], references: [medicineId], onDelete: Cascade)
+  time       DateTime   @db.Time(0) // wall clock time in Cairo
+  frequency  String     @default("DAILY") // DAILY, or day numbers such as "1,3" (Sunday is 0)
   startDate  DateTime   @db.Date
   endDate    DateTime?  @db.Date
   updatedAt  DateTime   @default(now()) @updatedAt // the tick counts doses from the moment of the last save
@@ -91,12 +70,11 @@ model Schedule {
 }
 
 model Reminder {
-  id           Int            @id @default(autoincrement())
+  reminderId   Int       @id @default(autoincrement())
   scheduleId   Int
-  schedule     Schedule       @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  reminderTime DateTime       // UTC instant of this occurrence
-  status       ReminderStatus @default(PENDING)
-  sentAt       DateTime?
+  schedule     Schedule  @relation(fields: [scheduleId], references: [scheduleId], onDelete: Cascade)
+  reminderTime DateTime // UTC instant of this dose
+  status       String    @default("PENDING") // PENDING, SENT or RESOLVED
   snoozedUntil DateTime?
   doseLog      DoseLog?
 
@@ -105,44 +83,46 @@ model Reminder {
 }
 
 model DoseLog {
-  id         Int        @id @default(autoincrement())
+  logId      Int      @id @default(autoincrement())
   scheduleId Int
-  schedule   Schedule   @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  reminderId Int        @unique
-  reminder   Reminder   @relation(fields: [reminderId], references: [id], onDelete: Cascade)
-  status     DoseStatus
-  date       DateTime   @db.Date // local date of the occurrence
-  time       String     // local "HH:mm" of the occurrence
-  loggedAt   DateTime   @default(now())
+  schedule   Schedule @relation(fields: [scheduleId], references: [scheduleId], onDelete: Cascade)
+  reminderId Int      @unique
+  reminder   Reminder @relation(fields: [reminderId], references: [reminderId], onDelete: Cascade)
+  date       DateTime @db.Date // local date of the dose
+  time       DateTime @db.Time(0) // local time of the dose
+  status     String // TAKEN, MISSED or SKIPPED
 }
 
 model OCRScan {
-  id            Int       @id @default(autoincrement())
+  scanId        Int       @id @default(autoincrement())
   userId        Int
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
   medicineId    Int?
-  medicine      Medicine? @relation(fields: [medicineId], references: [id], onDelete: SetNull)
-  imagePath     String?   // always null: images never leave the device
+  medicine      Medicine? @relation(fields: [medicineId], references: [medicineId], onDelete: SetNull)
+  imagePath     String? // place of the label photo in the private bucket
   extractedText String
   confirmedText String?
-  createdAt     DateTime  @default(now())
 }
+
+// Not in Figure 5: needed for FR10 reminders on a closed app
 
 model PushSubscription {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  endpoint  String   @unique
-  p256dh    String
-  auth      String
-  createdAt DateTime @default(now())
+  subscriptionId Int    @id @default(autoincrement())
+  userId         Int
+  user           User   @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  endpoint       String @unique
+  p256dh         String
+  auth           String
 }
 
+// Not in Figure 5: needed for FR15 monitoring
+
 model SystemEvent {
-  id        Int      @id @default(autoincrement())
-  type      String   // e.g. TICK_FAILED, PUSH_FAILED, LOGIN_FAILED, ACCOUNT_SUSPENDED
+  eventId   Int      @id @default(autoincrement())
+  type      String // e.g. TICK_FAILED, PUSH_FAILED, LOGIN_FAILED, PROBLEM_REPORTED
   message   String
   userId    Int?
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user      User?    @relation(fields: [userId], references: [userId], onDelete: SetNull)
   createdAt DateTime @default(now())
+  handled   Boolean  @default(false) // handleIssues() in Figure 5
 }

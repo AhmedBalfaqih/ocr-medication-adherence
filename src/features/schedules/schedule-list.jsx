@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { DAY_NAMES } from '@/features/schedules/schedule-form';
+import { describeFrequency } from '@/features/schedules/frequency';
 
 const FULL_DATE = { day: 'numeric', month: 'long', year: 'numeric' };
 const DAY_AND_DATE = { weekday: 'long', day: 'numeric', month: 'long' };
@@ -9,13 +9,6 @@ function formatDate(dateText, options) {
   return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(
     new Date(dateText),
   );
-}
-
-function describeDays(schedule) {
-  if (schedule.frequency === 'DAILY') return 'Every day';
-  const days = [...schedule.daysOfWeek].sort((first, second) => first - second);
-  const names = days.map((day) => DAY_NAMES[day]);
-  return `On ${new Intl.ListFormat('en-GB').format(names)}`;
 }
 
 function describeDates(schedule) {
@@ -35,13 +28,13 @@ export function ScheduleList({ schedules }) {
   return (
     <ul className="flex flex-col gap-3">
       {schedules.map((schedule) => (
-        <li key={schedule.id}>
+        <li key={schedule.scheduleId}>
           <Link
-            href={`/medicines/${schedule.medicineId}/schedules/${schedule.id}`}
-            className="flex min-h-11 flex-col gap-1 rounded-xl border border-border p-4 outline-hidden hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            href={`/medicines/${schedule.medicineId}/schedules/${schedule.scheduleId}`}
+            className="flex min-h-11 flex-col gap-1 rounded-xl border border-border bg-card p-4 outline-hidden hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <span className="text-3xl font-bold">{schedule.time}</span>
-            <span className="text-lg">{describeDays(schedule)}</span>
+            <span className="text-lg">{describeFrequency(schedule.frequency)}</span>
             <span>{describeDates(schedule)}</span>
             <span>{describeNextDose(schedule)}</span>
           </Link>

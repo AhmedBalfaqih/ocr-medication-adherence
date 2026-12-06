@@ -24,12 +24,11 @@ function cameraErrorMessage(error) {
 // FR6 CIR1 Show the back camera in a video while the screen is open
 export function useCamera() {
   const videoRef = useRef(null);
-  const streamRef = useRef(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let stream = null;
-    let closed = false;
+    let ignore = false;
 
     async function startCamera() {
       // The browser only offers the camera on HTTPS or localhost
@@ -38,34 +37,34 @@ export function useCamera() {
         return;
       }
       try {
-        // A wish, not a rule, so a device with only a front camera still works
-        const newStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
+        // Wishes, not rules, so a device with only a front camera or a smaller one still works
+        stream = await navigator.mediaDevices.getUserMedia({
+          // Without a size, browsers give a 640 by 480 picture, too small to read a label
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
         });
-        // The screen closed while the browser was asking for permission
-        if (closed) {
-          stopTracks(newStream);
-          return;
-        }
-        stream = newStream;
-        streamRef.current = newStream;
-        videoRef.current.srcObject = newStream;
       } catch (cameraError) {
-        if (!closed) setError(cameraErrorMessage(cameraError));
+        setError(cameraErrorMessage(cameraError));
+        return;
       }
+      // The screen closed while the browser was asking for permission
+      if (ignore) {
+        stopTracks(stream);
+        return;
+      }
+      videoRef.current.srcObject = stream;
     }
 
     startCamera();
     return () => {
-      closed = true;
+      ignore = true;
       if (stream) stopTracks(stream);
     };
   }, []);
 
   // Called on capture and on cancel, so the camera light goes off at once
   function stopCamera() {
-    if (streamRef.current) stopTracks(streamRef.current);
-    streamRef.current = null;
+    const videoStream = videoRef.current.srcObject;
+    if (videoStream) stopTracks(videoStream);
   }
 
   return { videoRef, error, stopCamera };

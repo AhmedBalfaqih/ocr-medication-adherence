@@ -57,7 +57,7 @@ export function DeleteMedicineButton({ medicineId }) {
         <AlertDialogHeader>
           <AlertDialogTitle>Delete this medicine?</AlertDialogTitle>
           <AlertDialogDescription>
-            Its schedules and dose history are removed too.
+            Its dose times, dose history and any label photo are removed too.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

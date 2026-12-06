@@ -12,15 +12,14 @@ export const POST = route(async (request) => {
   const subscription = await prisma.pushSubscription.upsert({
     where: { endpoint: input.endpoint },
     create: {
-      userId: user.id,
+      userId: user.userId,
       endpoint: input.endpoint,
       p256dh: input.keys.p256dh,
       auth: input.keys.auth,
     },
-    update: { userId: user.id, p256dh: input.keys.p256dh, auth: input.keys.auth },
-    select: { id: true },
+    update: { userId: user.userId, p256dh: input.keys.p256dh, auth: input.keys.auth },
   });
-  return NextResponse.json({ id: subscription.id });
+  return NextResponse.json({ subscriptionId: subscription.subscriptionId });
 });
 
 // FR10 Turn reminders off for this device; a DELETE has no body, so the endpoint is in the query
@@ -32,7 +31,7 @@ export const DELETE = route(async (request) => {
   if (!result.success) throw new HttpError(400, 'VALIDATION', result.error.issues[0].message);
 
   const { count } = await prisma.pushSubscription.deleteMany({
-    where: { endpoint: result.data.endpoint, userId: user.id },
+    where: { endpoint: result.data.endpoint, userId: user.userId },
   });
   if (count === 0) throw new HttpError(404, 'NOT_FOUND', 'Reminders are not on for this device.');
   return new NextResponse(null, { status: 204 });

@@ -74,11 +74,11 @@ test('a patient turns reminders on and the device is saved with its keys', async
   const response = await subscribe(deviceSubscription(endpoint), cookie);
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body).toEqual({ id: expect.any(Number) });
+  expect(body).toEqual({ subscriptionId: expect.any(Number) });
 
   expect(await storedDevice(endpoint)).toMatchObject({
-    id: body.id,
-    userId: user.id,
+    subscriptionId: body.subscriptionId,
+    userId: user.userId,
     endpoint,
     p256dh: 'test-p256dh-first',
     auth: 'test-auth-first',
@@ -92,12 +92,12 @@ test('the same device sent again keeps one row and takes the new keys', async ()
 
   const response = await subscribe(deviceSubscription(endpoint, 'second'), cookie);
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ id: first.id });
+  expect(await response.json()).toEqual({ subscriptionId: first.subscriptionId });
 
   expect(await prisma.pushSubscription.count({ where: { endpoint } })).toBe(1);
   expect(await storedDevice(endpoint)).toMatchObject({
-    id: first.id,
-    userId: user.id,
+    subscriptionId: first.subscriptionId,
+    userId: user.userId,
     p256dh: 'test-p256dh-second',
     auth: 'test-auth-second',
   });
@@ -107,22 +107,25 @@ test('a device that changes hands moves to the new account', async () => {
   const before = await createPatient();
   const after = await loggedInPatient();
   const endpoint = newEndpoint();
-  const device = await savedDevice(before.user.id, endpoint);
+  const device = await savedDevice(before.user.userId, endpoint);
 
   const response = await subscribe(deviceSubscription(endpoint), after.cookie);
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ id: device.id });
+  expect(await response.json()).toEqual({ subscriptionId: device.subscriptionId });
 
-  expect(await storedDevice(endpoint)).toMatchObject({ id: device.id, userId: after.user.id });
-  expect(await prisma.pushSubscription.count({ where: { userId: before.user.id } })).toBe(0);
+  expect(await storedDevice(endpoint)).toMatchObject({
+    subscriptionId: device.subscriptionId,
+    userId: after.user.userId,
+  });
+  expect(await prisma.pushSubscription.count({ where: { userId: before.user.userId } })).toBe(0);
 });
 
 test('turning reminders off deletes only that device of this patient', async () => {
   const { user, cookie } = await loggedInPatient();
-  const phone = await savedDevice(user.id, newEndpoint());
-  const laptop = await savedDevice(user.id, newEndpoint());
+  const phone = await savedDevice(user.userId, newEndpoint());
+  const laptop = await savedDevice(user.userId, newEndpoint());
   const other = await createPatient();
-  const otherDevice = await savedDevice(other.user.id, newEndpoint());
+  const otherDevice = await savedDevice(other.user.userId, newEndpoint());
 
   const response = await unsubscribe(phone.endpoint, cookie);
   expect(response.status).toBe(204);
@@ -135,9 +138,9 @@ test('turning reminders off deletes only that device of this patient', async () 
 
 test("a patient cannot turn off another patient's device and gets 404", async () => {
   const { user, cookie } = await loggedInPatient();
-  const mine = await savedDevice(user.id, newEndpoint());
+  const mine = await savedDevice(user.userId, newEndpoint());
   const other = await createPatient();
-  const otherDevice = await savedDevice(other.user.id, newEndpoint());
+  const otherDevice = await savedDevice(other.user.userId, newEndpoint());
 
   const response = await unsubscribe(otherDevice.endpoint, cookie);
   expect(response.status).toBe(404);
@@ -164,12 +167,12 @@ test('a subscription that is not valid gets 400 and saves nothing', async () => 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual(PUSH_NOT_VALID);
   }
-  expect(await prisma.pushSubscription.count({ where: { userId: user.id } })).toBe(0);
+  expect(await prisma.pushSubscription.count({ where: { userId: user.userId } })).toBe(0);
 });
 
 test('turning reminders off without a valid endpoint gets 400 and deletes nothing', async () => {
   const { user, cookie } = await loggedInPatient();
-  const device = await savedDevice(user.id, newEndpoint());
+  const device = await savedDevice(user.userId, newEndpoint());
 
   for (const endpoint of [undefined, '', 'https://localhost/send/test-device']) {
     const response = await unsubscribe(endpoint, cookie);
@@ -181,7 +184,7 @@ test('turning reminders off without a valid endpoint gets 400 and deletes nothin
 
 test('every push route needs a session', async () => {
   const { user } = await createPatient();
-  const device = await savedDevice(user.id, newEndpoint());
+  const device = await savedDevice(user.userId, newEndpoint());
   const endpoint = newEndpoint();
 
   const responses = [
@@ -199,7 +202,7 @@ test('every push route needs a session', async () => {
 test('the admin gets 403 on every push route', async () => {
   const adminCookie = await loginAs(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD);
   const { user } = await createPatient();
-  const device = await savedDevice(user.id, newEndpoint());
+  const device = await savedDevice(user.userId, newEndpoint());
   const endpoint = newEndpoint();
 
   const responses = [
@@ -216,7 +219,7 @@ test('the admin gets 403 on every push route', async () => {
 
 test('a push change from another origin gets 403 and changes nothing', async () => {
   const { user, cookie } = await loggedInPatient();
-  const device = await savedDevice(user.id, newEndpoint());
+  const device = await savedDevice(user.userId, newEndpoint());
   const endpoint = newEndpoint();
 
   const responses = [

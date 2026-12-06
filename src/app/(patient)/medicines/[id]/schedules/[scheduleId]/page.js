@@ -24,11 +24,10 @@ export default function SchedulePage() {
   useEffect(() => {
     async function load() {
       try {
-        // Both ids come from the address bar, so each stays one part of the path
-        const loadedSchedule = await api(`/schedules/${encodeURIComponent(scheduleId)}`);
-        const loadedMedicine = await api(`/medicines/${encodeURIComponent(id)}`);
+        const loadedSchedule = await api(`/schedules/${scheduleId}`);
+        const loadedMedicine = await api(`/medicines/${id}`);
         // A dose time is shown only under its own medicine
-        if (loadedSchedule.medicineId !== loadedMedicine.id) {
+        if (loadedSchedule.medicineId !== loadedMedicine.medicineId) {
           setNotFound(true);
           return;
         }
@@ -47,10 +46,10 @@ export default function SchedulePage() {
 
   // An error here goes back to the form, which shows it by the button
   async function handleSave(values) {
-    await api(`/schedules/${schedule.id}`, { method: 'PATCH', body: values });
+    await api(`/schedules/${schedule.scheduleId}`, { method: 'PATCH', body: values });
     // The button stays off while the medicine loads, so a second press saves nothing
     setSaved(true);
-    router.replace(`/medicines/${medicine.id}`);
+    router.replace(`/medicines/${medicine.medicineId}`);
   }
 
   if (notFound) {
@@ -60,10 +59,7 @@ export default function SchedulePage() {
           <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" className="shrink-0" />
           We could not find this dose time.
         </p>
-        <Link
-          href={`/medicines/${encodeURIComponent(id)}`}
-          className={buttonVariants({ size: 'lg' })}
-        >
+        <Link href={`/medicines/${id}`} className={buttonVariants({ size: 'lg' })}>
           Back to your medicine
         </Link>
       </div>
@@ -91,7 +87,6 @@ export default function SchedulePage() {
         defaultValues={{
           time: schedule.time,
           frequency: schedule.frequency,
-          daysOfWeek: schedule.daysOfWeek,
           startDate: schedule.startDate,
           // The form needs text, and a dose time without an end date has null
           endDate: schedule.endDate ?? '',
@@ -101,7 +96,7 @@ export default function SchedulePage() {
         disabled={saved}
       />
       <Separator />
-      <DeleteScheduleButton scheduleId={schedule.id} medicineId={medicine.id} />
+      <DeleteScheduleButton scheduleId={schedule.scheduleId} medicineId={medicine.medicineId} />
     </div>
   );
 }

@@ -5,10 +5,11 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon } from '@hugeicons/core-free-icons';
 import { Separator } from '@/components/ui/separator';
 import { ProfileForm } from '@/features/auth/profile-form';
+import { ReportProblem } from '@/features/problems/report-problem';
 import { ReminderSettings } from '@/features/reminders/reminder-settings';
 import { api } from '@/lib/api';
 
-// FR3 FR10 The profile and the reminders setting; logging out (FR13) is in the nav
+// FR3 FR10 FR15 The profile, the reminders setting and Report a problem; Log out (FR13) is in the nav
 export default function ProfilePage() {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
@@ -41,17 +42,14 @@ export default function ProfilePage() {
               <dt className="font-medium">Email</dt>
               <dd className="wrap-break-word">{profile.email}</dd>
             </div>
-            <div>
-              <dt className="font-medium">Time zone</dt>
-              <dd>{profile.timezone}</dd>
-              <dd>Your reminders use this time zone.</dd>
-            </div>
           </dl>
           <ProfileForm profile={profile} />
         </>
       )}
       <Separator />
       <ReminderSettings />
+      <Separator />
+      <ReportProblem />
     </div>
   );
 }

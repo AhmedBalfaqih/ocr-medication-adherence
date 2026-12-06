@@ -22,12 +22,13 @@ export function DoseActions({ reminderId, takenOnly = false, primary = true, onA
     setSaving(true);
     setError('');
     try {
-      const result = await api(`/doses/${reminderId}`, { method: 'POST', body: { status } });
+      await api(`/doses/${reminderId}`, { method: 'POST', body: { status } });
       // The buttons stay off, so a second press cannot send a second answer
-      onAnswered(result);
+      onAnswered(status);
     } catch (answerError) {
       setSaving(false);
-      setError(answerError.status === 409 ? ALREADY_RECORDED : answerError.message);
+      // A dose that is not due yet gets the server's own words
+      setError(answerError.code === 'ALREADY_RECORDED' ? ALREADY_RECORDED : answerError.message);
     }
   }
 

@@ -25,7 +25,8 @@ export function RegisterForm() {
     setError('');
     try {
       await api('/auth/register', { method: 'POST', body: values });
-      router.replace('/dashboard');
+      // UC1 registering sets no session, so the patient logs in next
+      router.replace('/login?registered=1');
     } catch (registerError) {
       setError(registerError.message);
     }

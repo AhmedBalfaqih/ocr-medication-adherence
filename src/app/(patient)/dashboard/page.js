@@ -19,7 +19,7 @@ export default function DashboardPage() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadCount, setLoadCount] = useState(0);
 
-  // Loads again each time loadCount goes up; a slower older load is ignored
+  // Loads again after each answer (NIR4); ignore drops an older load that ends late
   useEffect(() => {
     let ignore = false;
     async function load() {
@@ -43,9 +43,8 @@ export default function DashboardPage() {
     setLoadCount((count) => count + 1);
   }
 
-  // NIR4 The totals change at once, then the reload adds the new log to Recent doses
-  function handleAnswered(result) {
-    setDashboard((current) => (current ? { ...current, totals: result.totals } : null));
+  // NIR4 An answer brings no totals, so the dashboard is read again at once
+  function handleAnswered() {
     setLoadCount((count) => count + 1);
   }
 
@@ -54,7 +53,7 @@ export default function DashboardPage() {
       <h1 className="font-heading text-2xl font-medium">Welcome, {user.name}</h1>
       <DueList onAnswered={handleAnswered} />
       {loadFailed && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
           <p role="alert" className="flex items-center gap-2">
             <HugeiconsIcon icon={Alert02Icon} aria-hidden="true" className="shrink-0" />
             We could not load your adherence. Please try again.

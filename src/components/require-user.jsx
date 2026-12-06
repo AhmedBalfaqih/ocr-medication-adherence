@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon } from '@hugeicons/core-free-icons';
 import { Button } from '@/components/ui/button';
-import { api, isLoggedOut } from '@/lib/api';
+import { api } from '@/lib/api';
 
 const UserContext = createContext(null);
 
@@ -19,26 +19,36 @@ export function RequireUser({ role, children }) {
   const pathname = usePathname();
   const [user, setUser] = useState(null);
   const [checkFailed, setCheckFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
 
   // Runs again on each screen change, so a saved name or a suspension shows at once
   useEffect(() => {
     async function load() {
       try {
         const me = await api('/auth/me');
-        if (me.role !== role) return router.replace(me.role === 'ADMIN' ? '/admin' : '/dashboard');
-        setCheckFailed(false);
-        setUser(me);
+        if (me.role === role) {
+          setCheckFailed(false);
+          setUser(me);
+          return;
+        }
+        // The account is on the other role's screens, so it goes to its own home
+        if (me.role === 'ADMIN') {
+          router.replace('/admin');
+          return;
+        }
+        router.replace('/dashboard');
       } catch (error) {
-        // A server or network fault must never look like a logout
-        if (isLoggedOut(error)) return router.replace('/login');
+        // FR13 Only a 401 means logged out; a server or network fault must not log out
+        if (error.status === 401) {
+          router.replace('/login');
+          return;
+        }
         setCheckFailed(true);
       }
     }
     load();
-  }, [role, router, pathname, attempt]);
+  }, [role, router, pathname]);
 
-  // FR13 A page brought back by the Back button after logout checks the session again
+  // FR13 After logout, Back can show a saved copy of this page, so it loads again
   useEffect(() => {
     function handlePageShow(event) {
       if (event.persisted) window.location.reload();
@@ -48,8 +58,7 @@ export function RequireUser({ role, children }) {
   }, []);
 
   function handleTryAgain() {
-    setCheckFailed(false);
-    setAttempt((count) => count + 1);
+    window.location.reload();
   }
 
   if (checkFailed) {

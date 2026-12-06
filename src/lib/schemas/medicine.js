@@ -1,6 +1,11 @@
 import { z } from 'zod';
+import { frequency, time } from '@/lib/schemas/schedule';
 
 const NOT_CONFIRMED = 'Please confirm the scanned details before saving.';
+const NO_TEXT = 'We could not read any text on this label.';
+const PHOTO_NOT_VALID = 'The label photo could not be used. Please scan the label again.';
+// The bucket takes files up to 1 MB, which is 1,398,104 characters of base64
+const PHOTO_MAX_LENGTH = 1398104;
 
 const name = z
   .string('Please enter the medicine name.')
@@ -21,27 +26,32 @@ const notes = z
   .max(500, 'Please use 500 characters or fewer for your notes.')
   .optional();
 
-// CIR5 an OCR medicine is refused here, so it can never skip the confirm step
-const source = z.literal('MANUAL', NOT_CONFIRMED).optional();
+export const extractedText = z
+  .string(NO_TEXT)
+  .trim()
+  .min(1, NO_TEXT)
+  .max(5000, 'This label has too much text. Please type the details instead.');
 
-// A positive Postgres integer id, so a huge number never reaches the database
-const ocrScanId = z.int32(NOT_CONFIRMED).positive(NOT_CONFIRMED);
+// A JPEG always starts with the bytes FF D8 FF, which is "/9j/" in base64
+const photo = z
+  .base64(PHOTO_NOT_VALID)
+  .max(PHOTO_MAX_LENGTH, PHOTO_NOT_VALID)
+  .refine((value) => value.startsWith('/9j/'), PHOTO_NOT_VALID);
 
-// FR4 FR5 Add or edit a medicine by hand
-export const medicineInput = z.object({ name, dosage, notes, source });
+// FR4 DR7 Edit a medicine's own details; its dose times are changed one by one (UC5)
+export const medicineInput = z.object({ name, dosage, notes });
 
-// FR8 CIR5 Save a scanned medicine only after the patient pressed Confirm and save
-export const scannedMedicineInput = z.object({
-  name,
-  dosage,
-  notes,
-  source: z.literal('OCR', NOT_CONFIRMED),
-  ocrScanId,
+// FR5 UIR2 Add a medicine with its first dose time, as the form asks for both
+export const medicineCreateInput = z.object({ name, dosage, notes, frequency, time });
+
+// FR8 CIR5 §3.10.4 A scanned medicine, sent only after the patient pressed Confirm and save
+export const scannedMedicineInput = medicineCreateInput.extend({
   confirmed: z.literal(true, NOT_CONFIRMED),
+  scan: z.object({ extractedText, photo }, NOT_CONFIRMED),
 });
 
-// CIR5 a body that says OCR gets the scanned checks; anything else is checked as manual
+// CIR5 a body that carries a scan gets the scanned checks; anything else is checked as typed
 export function medicineCreateSchema(body) {
-  if (body?.source === 'OCR') return scannedMedicineInput;
-  return medicineInput;
+  if (body?.scan !== undefined) return scannedMedicineInput;
+  return medicineCreateInput;
 }

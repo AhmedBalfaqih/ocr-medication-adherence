@@ -48,25 +48,26 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Look A: blue on a light blue page (design change 18) */
 :root {
-  --background: oklch(1 0 0);
+  --background: #eef4fb;
   --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
+  --card: #ffffff;
   --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
+  --popover: #ffffff;
   --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
+  --primary: #155493;
+  --primary-foreground: #ffffff;
+  --secondary: #e6f1fb;
+  --secondary-foreground: #0c447c;
+  --muted: #e6f1fb;
+  --muted-foreground: #4b5968;
+  --accent: #e6f1fb;
+  --accent-foreground: #0c447c;
+  --destructive: #a61b1b;
+  --border: #dbe5f1;
+  --input: #b5c6da;
+  --ring: #155493;
   --chart-1: oklch(0.828 0.111 230.318);
   --chart-2: oklch(0.685 0.169 237.323);
   --chart-3: oklch(0.588 0.158 241.966);
