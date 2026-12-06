@@ -8,13 +8,14 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "prisma migrate deploy && next build",
+    "build": "next build && prisma migrate deploy",
     "start": "next start",
     "lint": "eslint .",
     "format": "prettier --write --no-error-on-unmatched-pattern src test prisma scripts docs package.json jsconfig.json components.json next.config.mjs postcss.config.mjs eslint.config.mjs prisma.config.js vitest.config.js .prettierrc.json README.md",
     "test": "vitest run",
     "db:seed": "node prisma/seed.js",
     "db:check": "node scripts/db-check.js",
+    "names": "node scripts/build-medicine-names.js",
     "postinstall": "prisma generate && node scripts/copy-tesseract.js"
   },
   "dependencies": {
@@ -30,7 +31,7 @@
     "cn": "0.5.2",
     "dotenv": "18.0.9",
     "jose": "6.2.15",
-    "next": "16.4.4",
+    "next": "16.5.0",
     "pg": "8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -45,9 +46,10 @@
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.3",
     "eslint": "9.39.5",
-    "eslint-config-next": "16.4.4",
+    "eslint-config-next": "16.5.0",
     "prettier": "3.9.10",
     "prisma": "7.10.1",
+    "read-excel-file": "9.3.24",
     "tailwindcss": "4.3.3",
     "vitest": "5.0.5"
   }
