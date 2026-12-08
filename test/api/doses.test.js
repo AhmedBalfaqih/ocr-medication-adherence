@@ -5,6 +5,7 @@ import { GET as readRoute, POST as answerRoute } from '@/app/api/doses/[reminder
 import { POST as snoozeRoute } from '@/app/api/doses/[reminderId]/snooze/route';
 import { prisma } from '@/lib/prisma';
 import { localDateTime, timeValue } from '@/lib/time';
+import { getStatistics } from '@/services/dashboard';
 import {
   createDoseLog,
   createMedicine,
@@ -66,10 +67,15 @@ function snoozeDose(id, cookie, origin) {
   );
 }
 
-// NIR4 the screen reads the new totals after an answer
-async function totalsOf(cookie) {
+// NIR4 the screen reads the new totals after an answer; a week, as the test may run past midnight
+async function weeklyTotals(cookie) {
   const response = await dashboardRoute(makeRequest('/api/dashboard', { cookie }));
-  return (await response.json()).totals;
+  return (await response.json()).totals.weekly;
+}
+
+// The totals of the one day MARCH_DOSE is on, which the dashboard no longer shows
+async function marchTotals(userId) {
+  return Object.fromEntries(await getStatistics(userId, '2026-03-10', '2026-03-10'));
 }
 
 async function loggedInPatient() {
@@ -213,11 +219,10 @@ test('answering a dose saves one log with the dose time and resolves the reminde
   const read = await readDose(reminder.reminderId, cookie);
   expect(await read.json()).toMatchObject({ status: 'RESOLVED', answer: 'TAKEN' });
   expect(await (await listDoses(cookie)).json()).toEqual([]);
-  expect(await totalsOf(cookie)).toEqual({
+  expect(await marchTotals(user.userId)).toEqual({
     totalTaken: 1,
     totalMissed: 0,
     totalSkipped: 0,
-    adherenceRate: 100,
   });
 });
 
@@ -235,13 +240,13 @@ test('NIR4 the totals read after each answer count this patient and nobody else'
   }
   const other = await createPatient();
   const otherSchedule = await scheduleFor(other.user.userId);
-  await answeredDose(otherSchedule.scheduleId, 'TAKEN', MARCH_DOSE);
+  await answeredDose(otherSchedule.scheduleId, 'TAKEN', new Date(now - 4 * 60 * MINUTE));
 
   const totals = [];
   for (const [index, status] of ['TAKEN', 'SKIPPED', 'MISSED'].entries()) {
     const response = await answerDose(reminders[index].reminderId, { status }, cookie);
     expect(response.status).toBe(201);
-    totals.push(await totalsOf(cookie));
+    totals.push(await weeklyTotals(cookie));
   }
   expect(totals).toEqual([
     { totalTaken: 1, totalMissed: 0, totalSkipped: 0, adherenceRate: 100 },
@@ -279,11 +284,10 @@ test('DR7 a missed dose from the tick can be marked taken, but only once', async
   const taken = await storedLog(reminder.reminderId);
   // The log keeps its key and the dose's own date and time
   expect(taken).toEqual({ ...missed, status: 'TAKEN' });
-  expect(await totalsOf(cookie)).toEqual({
+  expect(await marchTotals(user.userId)).toEqual({
     totalTaken: 1,
     totalMissed: 0,
     totalSkipped: 0,
-    adherenceRate: 100,
   });
 
   for (const status of ['TAKEN', 'SKIPPED', 'MISSED']) {

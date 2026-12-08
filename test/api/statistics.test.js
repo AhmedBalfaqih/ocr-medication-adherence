@@ -55,9 +55,14 @@ async function loggedDoses(scheduleId, statuses) {
   });
 }
 
+// Dates wide enough for every log these tests make
+function allStatistics(userId) {
+  return getStatistics(userId, '2026-03-01', '2026-12-31');
+}
+
 // The statistics as a plain object, so one comparison checks all three
 async function totalsOf(userId) {
-  return Object.fromEntries(await getStatistics(userId));
+  return Object.fromEntries(await allStatistics(userId));
 }
 
 // What the history should hold for one log
@@ -79,7 +84,7 @@ test('Figure 5 getStatistics() returns a Map with the three totals by their Figu
     await loggedDose(schedule.scheduleId, status, `2026-03-1${index}`);
   }
 
-  const statistics = await getStatistics(user.userId);
+  const statistics = await allStatistics(user.userId);
   expect(statistics).toBeInstanceOf(Map);
   expect([...statistics.entries()]).toEqual([
     ['totalTaken', 2],
@@ -88,10 +93,33 @@ test('Figure 5 getStatistics() returns a Map with the three totals by their Figu
   ]);
 });
 
+test('the totals count the logs between two dates, both included', async () => {
+  const { user } = await createPatient();
+  const schedule = await scheduleFor(user.userId, MORNING);
+  await loggedDose(schedule.scheduleId, 'SKIPPED', '2026-03-09');
+  await loggedDose(schedule.scheduleId, 'TAKEN', '2026-03-10');
+  await loggedDose(schedule.scheduleId, 'TAKEN', '2026-03-11');
+  await loggedDose(schedule.scheduleId, 'MISSED', '2026-03-12');
+  await loggedDose(schedule.scheduleId, 'SKIPPED', '2026-03-13');
+
+  const threeDays = await getStatistics(user.userId, '2026-03-10', '2026-03-12');
+  expect(Object.fromEntries(threeDays)).toEqual({
+    totalTaken: 2,
+    totalMissed: 1,
+    totalSkipped: 0,
+  });
+  const oneDay = await getStatistics(user.userId, '2026-03-12', '2026-03-12');
+  expect(Object.fromEntries(oneDay)).toEqual({
+    totalTaken: 0,
+    totalMissed: 1,
+    totalSkipped: 0,
+  });
+});
+
 test('a new patient has zero totals, no rate and an empty history', async () => {
   const { user } = await createPatient();
 
-  const statistics = await getStatistics(user.userId);
+  const statistics = await allStatistics(user.userId);
   expect(Object.fromEntries(statistics)).toEqual({
     totalTaken: 0,
     totalMissed: 0,
@@ -109,7 +137,7 @@ test('the rate counts skipped doses: 3 taken, 1 missed and 1 skipped give 60', a
     await loggedDose(schedule.scheduleId, status, `2026-03-1${index}`);
   }
 
-  const statistics = await getStatistics(user.userId);
+  const statistics = await allStatistics(user.userId);
   expect(Object.fromEntries(statistics)).toEqual({
     totalTaken: 3,
     totalMissed: 1,
@@ -132,8 +160,8 @@ test('the rate is rounded down to a whole percent', async () => {
     await loggedDose(secondSchedule.scheduleId, status, `2026-03-1${index}`);
   }
 
-  expect(getAdherenceRate(await getStatistics(first.user.userId))).toBe(66);
-  expect(getAdherenceRate(await getStatistics(second.user.userId))).toBe(33);
+  expect(getAdherenceRate(await allStatistics(first.user.userId))).toBe(66);
+  expect(getAdherenceRate(await allStatistics(second.user.userId))).toBe(33);
 });
 
 test('the rate is 100 only when every logged dose was taken: 200 of 201 give 99', async () => {
@@ -150,8 +178,8 @@ test('the rate is 100 only when every logged dose was taken: 200 of 201 give 99'
     totalMissed: 1,
     totalSkipped: 0,
   });
-  expect(getAdherenceRate(await getStatistics(oneMissed.user.userId))).toBe(99);
-  expect(getAdherenceRate(await getStatistics(allTaken.user.userId))).toBe(100);
+  expect(getAdherenceRate(await allStatistics(oneMissed.user.userId))).toBe(99);
+  expect(getAdherenceRate(await allStatistics(allTaken.user.userId))).toBe(100);
 });
 
 test('the rate is worked out in whole numbers: 29 taken of 100 give 29', () => {
@@ -168,7 +196,7 @@ test('the rate stays null while a patient with dose times has no logs', async ()
   const { user } = await createPatient();
   await scheduleFor(user.userId, MORNING);
 
-  expect(getAdherenceRate(await getStatistics(user.userId))).toBeNull();
+  expect(getAdherenceRate(await allStatistics(user.userId))).toBeNull();
 });
 
 test('the history holds the logs between two dates, both included, oldest first', async () => {
@@ -214,7 +242,7 @@ test('the logs of another patient never change my totals or my history', async (
     totalMissed: 2,
     totalSkipped: 1,
   });
-  expect(getAdherenceRate(await getStatistics(other.user.userId))).toBe(0);
+  expect(getAdherenceRate(await allStatistics(other.user.userId))).toBe(0);
   expect(await getHistory(other.user.userId, '2026-03-01', '2026-03-31')).toEqual([
     shown(otherLogs[0], NIGHT, '2026-03-11', '08:00'),
     shown(otherLogs[1], NIGHT, '2026-03-12', '08:00'),
