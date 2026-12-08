@@ -3,28 +3,34 @@
 import { useEffect, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert02Icon } from '@hugeicons/core-free-icons';
-import { useUser } from '@/components/require-user';
 import { DoseActions } from '@/features/doses/dose-actions';
 import { ANSWERS, describeDoseDay } from '@/features/doses/dose-status';
 import { api } from '@/lib/api';
 
 // FR10 FR11 Doses due now, so each one can be logged even with reminders off or blocked
-export function DueList({ onAnswered }) {
-  const user = useUser();
+export function DueList({ loadCount, today, onAnswered }) {
   const [doses, setDoses] = useState(null);
   const [error, setError] = useState('');
   const [lastAnswer, setLastAnswer] = useState(null);
 
+  // Loads with the rest of the dashboard; ignore drops an older load that ends late
   useEffect(() => {
+    let ignore = false;
     async function load() {
       try {
-        setDoses(await api('/doses'));
+        const data = await api('/doses');
+        if (ignore) return;
+        setDoses(data);
+        setError('');
       } catch (loadError) {
-        setError(loadError.message);
+        if (!ignore) setError(loadError.message);
       }
     }
     load();
-  }, []);
+    return () => {
+      ignore = true;
+    };
+  }, [loadCount]);
 
   // NIR4 A logged dose leaves the list at once, and a line says how it was recorded
   function handleAnswered(answeredDose, status) {
@@ -71,7 +77,7 @@ export function DueList({ onAnswered }) {
                   <p className="text-2xl font-bold wrap-break-word">{dose.medicineName}</p>
                   <p className="text-xl wrap-break-word">{dose.dosage}</p>
                   <p className="text-3xl font-bold">{dose.time}</p>
-                  <p className="text-lg">{describeDoseDay(dose.date, user.today)}</p>
+                  <p className="text-lg">{describeDoseDay(dose.date, today)}</p>
                 </div>
                 {/* One primary button per screen, so only the newest dose gets it */}
                 <DoseActions

@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
 import {
   TIME_ZONE,
+  addDays,
   localDateTime,
   nextOccurrenceAfter,
   occurrencesBetween,
+  startOfDay,
   timeText,
   timeValue,
   todayIn,
@@ -245,4 +247,22 @@ test('a frequency of day numbers is due on those days only, Sunday being 0', () 
   expect(nextAfter(makeSchedule({ frequency: '5' }), '2026-03-01T00:00:00Z')).toBe(
     '2026-03-06T06:00:00.000Z',
   );
+});
+
+test('addDays moves a date across months and years, in both directions', () => {
+  expect(addDays('2026-12-08', 7)).toBe('2026-12-15');
+  expect(addDays('2026-12-30', 3)).toBe('2027-01-02');
+  expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+});
+
+test('startOfDay is midnight in Cairo, in winter and in summer', () => {
+  expect(startOfDay('2026-12-08', CAIRO).toISOString()).toBe('2026-12-07T22:00:00.000Z');
+  expect(startOfDay('2026-07-01', CAIRO).toISOString()).toBe('2026-06-30T21:00:00.000Z');
+});
+
+test('startOfDay is the first moment of a day whose midnight the clock skips', () => {
+  // On 24 April 2026 the clock in Cairo jumps from 00:00 to 01:00
+  const start = startOfDay('2026-04-24', CAIRO);
+  expect(start.toISOString()).toBe('2026-04-23T22:00:00.000Z');
+  expect(localDateTime(start, CAIRO)).toEqual({ date: '2026-04-24', time: '01:00' });
 });

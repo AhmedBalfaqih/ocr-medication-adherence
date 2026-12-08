@@ -50,14 +50,16 @@ async function saveLog(reminder, status) {
   }
 }
 
-// Figure 5 DoseLog.getHistory() FR12 DIR5: the patient's latest logs, newest first
-export async function getHistory(userId, limit = 30) {
+// Figure 5 DoseLog.getHistory() FR12 DIR5: the patient's logs from one date to another
+export async function getHistory(userId, firstDate, lastDate) {
   const logs = await prisma.doseLog.findMany({
-    where: { schedule: { medicine: { userId } } },
-    orderBy: [{ date: 'desc' }, { time: 'desc' }, { logId: 'desc' }],
-    take: limit,
+    where: {
+      schedule: { medicine: { userId } },
+      date: { gte: new Date(firstDate), lte: new Date(lastDate) },
+    },
+    orderBy: [{ date: 'asc' }, { time: 'asc' }, { logId: 'asc' }],
     select: {
-      logId: true,
+      scheduleId: true,
       status: true,
       date: true,
       time: true,
@@ -66,7 +68,7 @@ export async function getHistory(userId, limit = 30) {
   });
 
   return logs.map((log) => ({
-    logId: log.logId,
+    scheduleId: log.scheduleId,
     medicineName: log.schedule.medicine.name,
     dosage: log.schedule.medicine.dosage,
     // A @db.Date comes back as UTC midnight, so this is the patient's local date

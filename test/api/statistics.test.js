@@ -63,7 +63,7 @@ async function totalsOf(userId) {
 // What the history should hold for one log
 function shown(log, medicine, date, time) {
   return {
-    logId: log.logId,
+    scheduleId: log.scheduleId,
     medicineName: medicine.name,
     dosage: medicine.dosage,
     date,
@@ -98,7 +98,7 @@ test('a new patient has zero totals, no rate and an empty history', async () => 
     totalSkipped: 0,
   });
   expect(getAdherenceRate(statistics)).toBeNull();
-  expect(await getHistory(user.userId)).toEqual([]);
+  expect(await getHistory(user.userId, '2026-03-01', '2026-03-31')).toEqual([]);
 });
 
 test('the rate counts skipped doses: 3 taken, 1 missed and 1 skipped give 60', async () => {
@@ -171,28 +171,21 @@ test('the rate stays null while a patient with dose times has no logs', async ()
   expect(getAdherenceRate(await getStatistics(user.userId))).toBeNull();
 });
 
-test('the history is newest first by date, then time, then key', async () => {
+test('the history holds the logs between two dates, both included, oldest first', async () => {
   const { user } = await createPatient();
   const morning = await scheduleFor(user.userId, MORNING);
   const night = await scheduleFor(user.userId, NIGHT);
-  const first = await loggedDose(morning.scheduleId, 'TAKEN', '2026-03-10', '08:00');
+  await loggedDose(night.scheduleId, 'TAKEN', '2026-03-09', '21:00');
   const second = await loggedDose(night.scheduleId, 'MISSED', '2026-03-10', '21:00');
-  const third = await loggedDose(morning.scheduleId, 'SKIPPED', '2026-03-11', '08:00');
-  const fourth = await loggedDose(night.scheduleId, 'TAKEN', '2026-03-09', '21:00');
-  // Same date and time on two medicines: the later log comes first
-  const fifth = await loggedDose(morning.scheduleId, 'TAKEN', '2026-03-12', '08:00');
-  const sixth = await loggedDose(night.scheduleId, 'TAKEN', '2026-03-12', '08:00');
+  const first = await loggedDose(morning.scheduleId, 'TAKEN', '2026-03-10', '08:00');
+  const third = await loggedDose(morning.scheduleId, 'SKIPPED', '2026-03-12', '08:00');
+  await loggedDose(morning.scheduleId, 'TAKEN', '2026-03-13', '08:00');
 
-  const history = await getHistory(user.userId);
-  expect(history).toEqual([
-    shown(sixth, NIGHT, '2026-03-12', '08:00'),
-    shown(fifth, MORNING, '2026-03-12', '08:00'),
-    shown(third, MORNING, '2026-03-11', '08:00'),
-    shown(second, NIGHT, '2026-03-10', '21:00'),
+  expect(await getHistory(user.userId, '2026-03-10', '2026-03-12')).toEqual([
     shown(first, MORNING, '2026-03-10', '08:00'),
-    shown(fourth, NIGHT, '2026-03-09', '21:00'),
+    shown(second, NIGHT, '2026-03-10', '21:00'),
+    shown(third, MORNING, '2026-03-12', '08:00'),
   ]);
-  expect(await getHistory(user.userId, 2)).toEqual(history.slice(0, 2));
 });
 
 test('the logs of another patient never change my totals or my history', async () => {
@@ -201,7 +194,6 @@ test('the logs of another patient never change my totals or my history', async (
   const myLog = await loggedDose(mySchedule.scheduleId, 'TAKEN', '2026-03-10');
   const other = await createPatient();
   const otherSchedule = await scheduleFor(other.user.userId, NIGHT);
-  // Newer than mine, so a leak would sit at the top of my history
   const otherLogs = [
     await loggedDose(otherSchedule.scheduleId, 'MISSED', '2026-03-11'),
     await loggedDose(otherSchedule.scheduleId, 'MISSED', '2026-03-12'),
@@ -213,7 +205,9 @@ test('the logs of another patient never change my totals or my history', async (
     totalMissed: 0,
     totalSkipped: 0,
   });
-  expect(await getHistory(me.user.userId)).toEqual([shown(myLog, MORNING, '2026-03-10', '08:00')]);
+  expect(await getHistory(me.user.userId, '2026-03-01', '2026-03-31')).toEqual([
+    shown(myLog, MORNING, '2026-03-10', '08:00'),
+  ]);
 
   expect(await totalsOf(other.user.userId)).toEqual({
     totalTaken: 0,
@@ -221,9 +215,9 @@ test('the logs of another patient never change my totals or my history', async (
     totalSkipped: 1,
   });
   expect(getAdherenceRate(await getStatistics(other.user.userId))).toBe(0);
-  expect(await getHistory(other.user.userId)).toEqual([
-    shown(otherLogs[2], NIGHT, '2026-03-13', '08:00'),
-    shown(otherLogs[1], NIGHT, '2026-03-12', '08:00'),
+  expect(await getHistory(other.user.userId, '2026-03-01', '2026-03-31')).toEqual([
     shown(otherLogs[0], NIGHT, '2026-03-11', '08:00'),
+    shown(otherLogs[1], NIGHT, '2026-03-12', '08:00'),
+    shown(otherLogs[2], NIGHT, '2026-03-13', '08:00'),
   ]);
 });

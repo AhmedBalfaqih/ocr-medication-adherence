@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth';
 import { route } from '@/lib/http';
+import { TIME_ZONE, todayIn } from '@/lib/time';
 import { getAdherenceRate, getStatistics } from '@/services/dashboard';
-import { getHistory } from '@/services/dose-log';
 import { countMedicines } from '@/services/medicine';
 import { viewDashboard } from '@/services/patient';
 
-// FR12 DIR5 UC7 View adherence dashboard: totals, rate, recent history and the medicine count
+// FR12 DIR5 UC7 View adherence dashboard: today's date, totals, rate and the medicine count
 export const GET = route(async (request) => {
   const user = await requireRole(request, 'PATIENT');
   await viewDashboard(user.userId);
@@ -17,7 +17,6 @@ export const GET = route(async (request) => {
     totalSkipped: statistics.get('totalSkipped'),
     adherenceRate: getAdherenceRate(statistics),
   };
-  const history = await getHistory(user.userId);
   const medicineCount = await countMedicines(user.userId);
-  return NextResponse.json({ totals, history, medicineCount });
+  return NextResponse.json({ today: todayIn(TIME_ZONE), totals, medicineCount });
 });

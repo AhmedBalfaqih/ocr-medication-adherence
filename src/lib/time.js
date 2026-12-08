@@ -107,3 +107,14 @@ export function localDateTime(instant, timeZone) {
 export function todayIn(timeZone, now = new Date()) {
   return localDate(now, timeZone).toString();
 }
+
+// A "YYYY-MM-DD" date some days later, or earlier with a negative number
+export function addDays(date, days) {
+  return Temporal.PlainDate.from(date).add({ days }).toString();
+}
+
+// The first moment of a local date, which is 01:00 on the day the spring clock skips midnight
+export function startOfDay(date, timeZone) {
+  const start = Temporal.PlainDate.from(date).toZonedDateTime(timeZone);
+  return new Date(start.epochMilliseconds);
+}
