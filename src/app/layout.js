@@ -16,6 +16,11 @@ export const metadata = {
   description: 'Add your medicines, get a reminder for each dose and see the doses you have taken.',
 };
 
+// Without this, an iPhone does not say how much room its home bar needs
+export const viewport = {
+  viewportFit: 'cover',
+};
+
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${roboto.variable} ${geistMono.variable} h-full antialiased`}>

@@ -48,6 +48,8 @@ export function CameraCapture({ onCapture, onCancel, onTypeInstead }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <p>Hold the box flat in good light.</p>
+      {/* Lower on a phone, so Take the photo shows without scrolling */}
       <video
         ref={videoRef}
         autoPlay
@@ -55,11 +57,8 @@ export function CameraCapture({ onCapture, onCancel, onTypeInstead }) {
         muted
         aria-label="Camera view"
         onLoadedData={() => setHasPicture(true)}
-        className="max-h-[60vh] w-full rounded-xl border border-border bg-muted"
+        className="max-h-[40vh] w-full rounded-xl border border-border bg-muted md:max-h-[60vh]"
       />
-      <p>
-        Hold the box flat in good light, with the English writing toward you, then take the photo.
-      </p>
       <div className="flex flex-col gap-3">
         {/* Off until the camera shows a picture, so the photo is never blank */}
         <Button size="lg" onClick={handleTakePhoto} disabled={!hasPicture}>

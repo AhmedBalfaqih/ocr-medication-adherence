@@ -30,7 +30,7 @@ const ADMIN_LINKS = [
 
 // On phones each item is an icon above its word in the bottom bar; from md up, a row in the top bar
 const ITEM =
-  'flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:min-h-10 md:flex-row md:gap-2 md:rounded-lg md:px-3';
+  'flex min-h-14 flex-auto flex-col items-center justify-center gap-1 px-1 py-2 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:min-h-10 md:flex-none md:flex-row md:gap-2 md:rounded-lg md:px-3';
 const CURRENT_ITEM = `${ITEM} bg-secondary text-secondary-foreground`;
 const OTHER_ITEM = `${ITEM} hover:bg-muted disabled:opacity-50`;
 
@@ -58,16 +58,13 @@ export function AppNav() {
     window.location.assign('/login');
   }
 
-  // Three links and Log out fill four places; two links and Log out fill three
-  const columns = links.length === 3 ? 'grid-cols-4' : 'grid-cols-3';
-
   return (
     <header className="border-b border-border bg-card">
       <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-3 p-3">
         <AppTitle />
         <nav
           aria-label="Main"
-          className={`fixed inset-x-0 bottom-0 z-10 grid ${columns} border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:static md:ml-auto md:flex md:gap-1 md:border-0 md:pb-0`}
+          className="fixed inset-x-0 bottom-0 z-10 flex border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:static md:ml-auto md:gap-1 md:border-0 md:pb-0"
         >
           {links.map((link) => {
             const isCurrent = pathname === link.href;

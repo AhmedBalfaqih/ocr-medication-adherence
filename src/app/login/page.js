@@ -27,7 +27,10 @@ export default function LoginPage() {
           <LoginForm />
         </CardContent>
         <CardFooter>
-          <Link href="/register" className={buttonVariants({ variant: 'link', size: 'lg' })}>
+          <Link
+            href="/register"
+            className={buttonVariants({ variant: 'link', size: 'lg', className: 'w-full' })}
+          >
             Create an account
           </Link>
         </CardFooter>

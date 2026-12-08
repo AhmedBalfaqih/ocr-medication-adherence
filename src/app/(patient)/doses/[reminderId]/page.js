@@ -112,7 +112,7 @@ export default function DosePage() {
           <h2 id="totals-heading" className="font-heading text-xl font-medium">
             Your totals
           </h2>
-          <dl className="flex flex-wrap gap-6">
+          <dl className="flex flex-wrap gap-4">
             <div>
               <dt>Taken</dt>
               <dd className="text-3xl font-bold">{totals.totalTaken}</dd>

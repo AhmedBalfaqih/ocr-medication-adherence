@@ -16,7 +16,7 @@ export function MedicineList({ medicines }) {
             <span className="hidden size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground sm:flex">
               <HugeiconsIcon icon={Medicine02Icon} aria-hidden="true" />
             </span>
-            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="min-w-0 font-bold wrap-break-word">{medicine.name}</span>
               <span className="min-w-0 wrap-break-word">{medicine.dosage}</span>
             </span>
