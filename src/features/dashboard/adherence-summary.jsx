@@ -71,9 +71,7 @@ export function AdherenceSummary({ totals }) {
           <dd className="text-3xl font-bold">{totalSkipped}</dd>
         </div>
       </dl>
-      {adherenceRate === null && (
-        <p className="text-2xl font-bold">No doses logged {period.words}.</p>
-      )}
+      {adherenceRate === null && <p>No doses logged {period.words}.</p>}
       {adherenceRate !== null && (
         <>
           <p className="text-3xl font-bold">
